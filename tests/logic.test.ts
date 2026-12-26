@@ -182,3 +182,23 @@ describe("encodeStoragePath", () => {
     expect(encodeStoragePath("abc/123-uuid.png")).toBe("abc/123-uuid.png");
   });
 });
+
+import { getSpecialDay, buildCalendarContext } from "../lib/calendar";
+
+describe("calendar awareness", () => {
+  test("fixed holidays and special days", () => {
+    expect(getSpecialDay(new Date("2027-01-01T03:00:00Z"))?.name).toBe("Tahun Baru");
+    expect(getSpecialDay(new Date("2027-08-17T03:00:00Z"))?.kind).toBe("libur");
+    expect(getSpecialDay(new Date("2027-07-07T03:00:00Z"))?.name).toContain("Ulang tahun Laura");
+    expect(getSpecialDay(new Date("2027-11-12T03:00:00Z"))?.name).toBe("Ulang tahun Arian");
+  });
+  test("movable 2027 holidays", () => {
+    expect(getSpecialDay(new Date("2027-03-10T03:00:00Z"))?.name).toContain("Idulfitri");
+    expect(getSpecialDay(new Date("2027-02-06T03:00:00Z"))?.name).toContain("Imlek");
+  });
+  test("ordinary day has no calendar context, eve mentions tomorrow", () => {
+    expect(buildCalendarContext(new Date("2027-04-10T03:00:00Z"))).toBe("");
+    expect(buildCalendarContext(new Date("2026-12-31T03:00:00Z"))).toContain("Malam Tahun Baru");
+    expect(buildCalendarContext(new Date("2026-12-31T03:00:00Z"))).toContain("Besok Tahun Baru");
+  });
+});

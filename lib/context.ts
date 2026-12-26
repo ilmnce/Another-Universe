@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
 import { formatNowWibLong } from "@/lib/time";
+import { buildCalendarContext } from "@/lib/calendar";
 
 export function formatTimeGap(lastCreatedAt: Date | string | null): string {
   if (!lastCreatedAt) return "Ini pesan pertama di sesi ini.";
@@ -19,11 +20,12 @@ export function buildTimeContext(
   lastUserMessageCreatedAt: Date | string | null
 ): string {
   const nowWib = formatNowWibLong();
+  const calendar = buildCalendarContext();
 
   return `
 [Konteks Waktu]
 - Waktu sekarang: ${nowWib} WIB
-- Jeda sejak pesan terakhir user: ${formatTimeGap(lastUserMessageCreatedAt)}
+- Jeda sejak pesan terakhir user: ${formatTimeGap(lastUserMessageCreatedAt)}${calendar ? `\n${calendar}` : ""}
 Aturan: Gunakan informasi waktu ini secara natural hanya jika relevan (misalnya saat user baru muncul setelah lama menghilang atau ngobrol terlalu malam). Jangan menyebutkannya seperti robot.
 `.trim();
 }
