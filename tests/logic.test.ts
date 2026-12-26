@@ -202,3 +202,21 @@ describe("calendar awareness", () => {
     expect(buildCalendarContext(new Date("2026-12-31T03:00:00Z"))).toContain("Besok Tahun Baru");
   });
 });
+
+import { getDailyAgenda } from "../lib/agenda";
+import { describeWeather } from "../lib/weather";
+
+describe("daily agenda and weather", () => {
+  test("agenda is consistent within a day and differs by day type", () => {
+    const morning = new Date("2026-12-28T01:00:00Z"); // Senin pagi WIB
+    const evening = new Date("2026-12-28T12:00:00Z"); // Senin malam WIB
+    expect(getDailyAgenda(morning)).toBe(getDailyAgenda(evening));
+    const sunday = new Date("2026-12-27T03:00:00Z");
+    expect(getDailyAgenda(sunday).length > 10).toBe(true);
+    expect(getDailyAgenda(sunday, true)).toContain("libur");
+  });
+  test("weather description in Indonesian", () => {
+    expect(describeWeather(63, 27.4)).toContain("hujan");
+    expect(describeWeather(0, 32)).toContain("32°C");
+  });
+});

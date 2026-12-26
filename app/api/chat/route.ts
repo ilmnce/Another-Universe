@@ -257,7 +257,7 @@ export async function POST(req: Request) {
       getUserMemoryContext(),
       getSessionSummary(sessionId),
     ]);
-    const timeContext = buildTimeContext(lastUserMessageCreatedAt);
+    const timeContext = await buildTimeContext(lastUserMessageCreatedAt);
     const relationshipContext = buildRelationshipContext(relState);
     const summaryContext = buildSummaryContext(sessionSummary);
     const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}`;

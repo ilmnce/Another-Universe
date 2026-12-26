@@ -1,6 +1,8 @@
 import { pool } from "@/lib/db";
 import { formatNowWibLong } from "@/lib/time";
-import { buildCalendarContext } from "@/lib/calendar";
+import { buildCalendarContext, getSpecialDay } from "@/lib/calendar";
+import { buildAgendaContext } from "@/lib/agenda";
+import { buildWeatherContext } from "@/lib/weather";
 
 export function formatTimeGap(lastCreatedAt: Date | string | null): string {
   if (!lastCreatedAt) return "Ini pesan pertama di sesi ini.";
@@ -16,16 +18,20 @@ export function formatTimeGap(lastCreatedAt: Date | string | null): string {
   return `${diffDay} hari yang lalu.`;
 }
 
-export function buildTimeContext(
+export async function buildTimeContext(
   lastUserMessageCreatedAt: Date | string | null
-): string {
+): Promise<string> {
   const nowWib = formatNowWibLong();
   const calendar = buildCalendarContext();
+  const isHoliday = getSpecialDay(new Date())?.kind === "libur";
+  const agenda = buildAgendaContext(new Date(), isHoliday);
+  const weather = await buildWeatherContext();
+  const extra = [calendar, agenda, weather].filter(Boolean).join("\n");
 
   return `
 [Konteks Waktu]
 - Waktu sekarang: ${nowWib} WIB
-- Jeda sejak pesan terakhir user: ${formatTimeGap(lastUserMessageCreatedAt)}${calendar ? `\n${calendar}` : ""}
+- Jeda sejak pesan terakhir user: ${formatTimeGap(lastUserMessageCreatedAt)}${extra ? `\n${extra}` : ""}
 Aturan: Gunakan informasi waktu ini secara natural hanya jika relevan (misalnya saat user baru muncul setelah lama menghilang atau ngobrol terlalu malam). Jangan menyebutkannya seperti robot.
 `.trim();
 }

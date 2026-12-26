@@ -153,7 +153,7 @@ export async function GET(req: Request) {
         getUserMemoryContext(20),
         getSessionSummary(sessionId),
       ]);
-      const timeContext = buildTimeContext(rel.lastInteractionAt);
+      const timeContext = await buildTimeContext(rel.lastInteractionAt);
       const relationshipContext = buildRelationshipContext(rel, now);
       const summaryContext = buildSummaryContext(summary);
 

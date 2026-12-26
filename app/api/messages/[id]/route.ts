@@ -138,7 +138,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
 
     const userContext = await getUserMemoryContext();
-    const timeContext = buildTimeContext(target.created_at);
+    const timeContext = await buildTimeContext(target.created_at);
     const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}`;
 
     const stream = await ai.models.generateContentStream({
