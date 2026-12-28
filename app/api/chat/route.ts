@@ -257,7 +257,14 @@ export async function POST(req: Request) {
       getUserMemoryContext(),
       getSessionSummary(sessionId),
     ]);
-    const timeContext = await buildTimeContext(lastUserMessageCreatedAt);
+    // Pesan user barusan sudah tersimpan di atas, jadi penilaian pola
+    // muncul kesiangan bisa melihatnya sebagai kemunculan hari ini,
+    // dan hitungan pesan sejak tengah malam untuk pamit tidur
+    // termasuk pesan ini.
+    const timeContext = await buildTimeContext(lastUserMessageCreatedAt, {
+      includeLateAppearance: true,
+      includeGoodnight: true,
+    });
     const relationshipContext = buildRelationshipContext(relState);
     const summaryContext = buildSummaryContext(sessionSummary);
     const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}`;

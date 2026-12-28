@@ -220,3 +220,282 @@ describe("daily agenda and weather", () => {
     expect(describeWeather(0, 32)).toContain("32°C");
   });
 });
+
+import {
+  buildLateAppearanceContext,
+  evaluateLateAppearance,
+  type MessageStamp,
+} from "../lib/late-appearance";
+
+describe("late appearance (muncul kesiangan)", () => {
+  // "Sekarang" tetap: Senin 2026-12-28 11.00 WIB, pesan pertama hari ini
+  // baru saja masuk jam 11.00.
+  const NOW_LATE = new Date("2026-12-28T11:00:00+07:00");
+
+  const stamp = (
+    role: string,
+    at: string,
+    isProactive = false
+  ): MessageStamp => ({ role, isProactive, createdAt: at });
+
+  // Satu hari kesiangan: sapaan pagi 07.00, user baru muncul 11.00.
+  const lateDay = (day: string): MessageStamp[] => [
+    stamp("assistant", `2026-12-${day}T07:00:00+07:00`, true),
+    stamp("user", `2026-12-${day}T11:00:00+07:00`),
+  ];
+
+  test("3x dalam 7 hari termasuk hari ini: konteks kecurigaan disuntikkan", () => {
+    const messages = [...lateDay("26"), ...lateDay("27"), ...lateDay("28")];
+    const evaluation = evaluateLateAppearance(messages, NOW_LATE);
+    expect(evaluation.lateDays).toBe(3);
+    expect(evaluation.todayIsLate).toBe(true);
+    expect(evaluation.isFirstAppearanceToday).toBe(true);
+    expect(evaluation.shouldComment).toBe(true);
+
+    const context = buildLateAppearanceContext(messages, NOW_LATE);
+    expect(context).toContain("kali ke-3");
+    expect(context).toContain("bukan fakta");
+  });
+
+  test("belum 3x: belum disinggung", () => {
+    const messages = [...lateDay("27"), ...lateDay("28")];
+    expect(evaluateLateAppearance(messages, NOW_LATE).lateDays).toBe(2);
+    expect(buildLateAppearanceContext(messages, NOW_LATE)).toBe("");
+  });
+
+  test("hari ini tidak kesiangan: pola lama saja tidak cukup", () => {
+    const messages = [
+      ...lateDay("25"),
+      ...lateDay("26"),
+      ...lateDay("27"),
+      stamp("assistant", "2026-12-28T07:00:00+07:00", true),
+      stamp("user", "2026-12-28T09:00:00+07:00"),
+    ];
+    const evaluation = evaluateLateAppearance(messages, NOW_LATE);
+    expect(evaluation.lateDays).toBe(3);
+    expect(evaluation.todayIsLate).toBe(false);
+    expect(buildLateAppearanceContext(messages, NOW_LATE)).toBe("");
+  });
+
+  test("tepat jam 10.30 belum kesiangan, lewat sedikit baru iya", () => {
+    const prev = [...lateDay("26"), ...lateDay("27")];
+    const greeting = stamp("assistant", "2026-12-28T07:00:00+07:00", true);
+
+    const exactly = [...prev, greeting, stamp("user", "2026-12-28T10:30:00+07:00")];
+    expect(
+      evaluateLateAppearance(exactly, new Date("2026-12-28T10:30:00+07:00"))
+        .todayIsLate
+    ).toBe(false);
+    expect(
+      buildLateAppearanceContext(exactly, new Date("2026-12-28T10:30:00+07:00"))
+    ).toBe("");
+
+    const justPast = [...prev, greeting, stamp("user", "2026-12-28T10:30:01+07:00")];
+    expect(
+      buildLateAppearanceContext(justPast, new Date("2026-12-28T10:31:00+07:00"))
+    ).toContain("kali ke-3");
+  });
+
+  test("jeda tepat 3 jam dari sapaan belum cukup, harus lebih", () => {
+    const prev = [...lateDay("26"), ...lateDay("27")];
+    // Sapaan 08.00, muncul 11.00 persis: jeda tepat 3 jam.
+    const exactly = [
+      ...prev,
+      stamp("assistant", "2026-12-28T08:00:00+07:00", true),
+      stamp("user", "2026-12-28T11:00:00+07:00"),
+    ];
+    expect(evaluateLateAppearance(exactly, NOW_LATE).todayIsLate).toBe(false);
+
+    const justPast = [
+      ...prev,
+      stamp("assistant", "2026-12-28T08:00:00+07:00", true),
+      stamp("user", "2026-12-28T11:00:01+07:00"),
+    ];
+    expect(
+      buildLateAppearanceContext(justPast, new Date("2026-12-28T11:01:00+07:00"))
+    ).toContain("kali ke-3");
+  });
+
+  test("tidak ada sapaan pagi hari itu: tidak dihitung kesiangan", () => {
+    const prev = [...lateDay("25"), ...lateDay("26"), ...lateDay("27")];
+    const noGreeting = [...prev, stamp("user", "2026-12-28T11:00:00+07:00")];
+    expect(evaluateLateAppearance(noGreeting, NOW_LATE).todayIsLate).toBe(false);
+    expect(buildLateAppearanceContext(noGreeting, NOW_LATE)).toBe("");
+
+    // Balasan biasa jam 7 pagi bukan sapaan proaktif, tidak dihitung.
+    const plainReply = [
+      ...prev,
+      stamp("assistant", "2026-12-28T07:00:00+07:00", false),
+      stamp("user", "2026-12-28T11:00:00+07:00"),
+    ];
+    expect(buildLateAppearanceContext(plainReply, NOW_LATE)).toBe("");
+  });
+
+  test("pesan proaktif sore bukan sapaan pagi", () => {
+    const messages = [
+      ...lateDay("26"),
+      ...lateDay("27"),
+      stamp("user", "2026-12-28T11:00:00+07:00"),
+      stamp("assistant", "2026-12-28T16:00:00+07:00", true),
+    ];
+    // "Sekarang" jam 17.00, sesudah pesan proaktif sore itu.
+    const evening = new Date("2026-12-28T17:00:00+07:00");
+    expect(evaluateLateAppearance(messages, evening).todayIsLate).toBe(false);
+    expect(buildLateAppearanceContext(messages, evening)).toBe("");
+  });
+
+  test("tidak menyuntik berulang di hari yang sama", () => {
+    const messages = [
+      ...lateDay("26"),
+      ...lateDay("27"),
+      ...lateDay("28"),
+      stamp("user", "2026-12-28T11:05:00+07:00"),
+    ];
+    const evaluation = evaluateLateAppearance(
+      messages,
+      new Date("2026-12-28T11:06:00+07:00")
+    );
+    expect(evaluation.todayIsLate).toBe(true);
+    expect(evaluation.isFirstAppearanceToday).toBe(false);
+    expect(
+      buildLateAppearanceContext(messages, new Date("2026-12-28T11:06:00+07:00"))
+    ).toBe("");
+  });
+
+  test("muncul pagi lalu chat lagi siang bukan kesiangan", () => {
+    const messages = [
+      ...lateDay("26"),
+      ...lateDay("27"),
+      stamp("assistant", "2026-12-28T07:00:00+07:00", true),
+      stamp("user", "2026-12-28T08:00:00+07:00"),
+      stamp("user", "2026-12-28T11:00:00+07:00"),
+    ];
+    expect(evaluateLateAppearance(messages, NOW_LATE).todayIsLate).toBe(false);
+    expect(buildLateAppearanceContext(messages, NOW_LATE)).toBe("");
+  });
+
+  test("jendela 7 hari: hari ke-7 ke belakang dihitung, yang lebih lama tidak", () => {
+    // 22 Des = 6 hari sebelum 28 Des, masih di dalam jendela.
+    const inside = [...lateDay("22"), ...lateDay("27"), ...lateDay("28")];
+    expect(buildLateAppearanceContext(inside, NOW_LATE)).toContain("kali ke-3");
+
+    // 21 Des sudah di luar jendela 7 hari.
+    const outside = [...lateDay("21"), ...lateDay("27"), ...lateDay("28")];
+    expect(evaluateLateAppearance(outside, NOW_LATE).lateDays).toBe(2);
+    expect(buildLateAppearanceContext(outside, NOW_LATE)).toBe("");
+  });
+});
+
+import {
+  buildGoodnightContext,
+  evaluateGoodnight,
+} from "../lib/goodnight";
+import {
+  INTERNAL_JOKE_CATEGORY,
+  MAX_INTERNAL_JOKES_IN_PROMPT,
+  sanitizeExtractedMemories,
+  shouldExtractMemory,
+} from "../lib/memory-policy";
+import { formatUserMemoryContext } from "../lib/context";
+
+describe("goodnight (Laura pamit tidur duluan)", () => {
+  const at = (time: string) => new Date(`2026-12-29T${time}+07:00`);
+
+  test("di luar jendela tidak ada konteks pamit", () => {
+    // Jam 22-an: Laura tidak mengejar-ngejar pamit.
+    expect(evaluateGoodnight(1, at("22:30:00"))).toBe("outside");
+    expect(buildGoodnightContext(1, at("23:59:00"))).toBe("");
+    // Sesudah jam 05.00 itu sudah pagi, bukan pamit.
+    expect(evaluateGoodnight(1, at("05:00:00"))).toBe("outside");
+    expect(buildGoodnightContext(1, at("07:00:00"))).toBe("");
+  });
+
+  test("pesan pertama lewat tengah malam: pamit pertama", () => {
+    expect(evaluateGoodnight(1, at("00:00:00"))).toBe("first");
+    expect(evaluateGoodnight(1, at("04:59:00"))).toBe("first");
+    const context = buildGoodnightContext(1, at("00:20:00"));
+    expect(context).toContain("mengakhiri obrolan");
+    expect(context).toContain("serius atau mendesak");
+  });
+
+  test("pesan berikutnya malam yang sama: sudah pamit, tidak diulang penuh", () => {
+    expect(evaluateGoodnight(2, at("00:25:00"))).toBe("already");
+    expect(evaluateGoodnight(9, at("02:00:00"))).toBe("already");
+    const context = buildGoodnightContext(3, at("01:00:00"));
+    expect(context).toContain("sudah pamit tidur");
+    expect(context).toContain("jangan mengulangi pamit penuh");
+    expect(context).toContain("mengantuk");
+  });
+});
+
+describe("internal jokes (kategori memori khusus)", () => {
+  test("ekstraksi: maksimal satu internal joke per giliran, kategori dinormalkan", () => {
+    const memories = sanitizeExtractedMemories([
+      {
+        category: "Internal Jokes",
+        key: "Julukan Sugeng Rahayu!",
+        content: "User dijuluki sopir Sugeng Rahayu wannabe.",
+      },
+      {
+        category: "internal_joke",
+        key: "candaan-lain",
+        content: "Candaan kedua di giliran yang sama tidak ikut disimpan.",
+      },
+      { category: "interests", key: "kereta", content: "Suka kereta." },
+    ]);
+    expect(memories.length).toBe(2);
+    expect(memories[0].category).toBe(INTERNAL_JOKE_CATEGORY);
+    expect(memories[0].key).toBe("julukan-sugeng-rahayu");
+    expect(memories[1].category).toBe("interests");
+  });
+
+  test("ekstraksi: total maksimal 3, duplikat dan item rusak dibuang", () => {
+    const memories = sanitizeExtractedMemories([
+      { category: "a", key: "satu", content: "Satu." },
+      { category: "a", key: "satu", content: "Duplikat." },
+      { category: "b", key: "dua", content: "Dua." },
+      { category: "c", key: "tiga", content: "Tiga." },
+      { category: "d", key: "empat", content: "Empat, lewat batas." },
+      { category: 123, key: "rusak", content: "Rusak." },
+      "bukan objek",
+    ]);
+    expect(memories.map((m) => m.key)).toEqual(["satu", "dua", "tiga"]);
+    expect(sanitizeExtractedMemories("bukan array")).toEqual([]);
+    expect(sanitizeExtractedMemories(null)).toEqual([]);
+  });
+
+  test("gerbang ekstraksi: frasa candaan bersama memicu, tawa generik tidak", () => {
+    expect(shouldExtractMemory("itu kode kita ya")).toBe(true);
+    expect(shouldExtractMemory("wkwk ngakak")).toBe(false);
+    expect(shouldExtractMemory("iya")).toBe(false);
+  });
+
+  test("prompt: jokes dibatasi dan tidak menggeser memori biasa", () => {
+    const regular = Array.from({ length: 30 }, (_, i) => ({
+      category: "interests",
+      content: `Memori penting ${i}`,
+    }));
+    const jokes = Array.from({ length: 10 }, (_, i) => ({
+      category: INTERNAL_JOKE_CATEGORY,
+      content: `Candaan ${i}`,
+    }));
+    const context = formatUserMemoryContext([...jokes, ...regular], 30);
+    // Semua 30 memori biasa tetap masuk...
+    expect(context).toContain("Memori penting 29");
+    // ...dan jokes hanya sebanyak batasnya, yang terbaru dulu.
+    expect(context).toContain(`Candaan ${MAX_INTERNAL_JOKES_IN_PROMPT - 1}`);
+    expect(context.includes(`Candaan ${MAX_INTERNAL_JOKES_IN_PROMPT}`)).toBe(false);
+    expect(context).toContain("Lelucon internal kalian berdua");
+    expect(context).toContain("jangan dipaksa muncul");
+  });
+
+  test("prompt: tanpa jokes format lama tidak berubah, kosong tetap kosong", () => {
+    const context = formatUserMemoryContext(
+      [{ category: "identity", content: "Mahasiswa Informatika." }],
+      30
+    );
+    expect(context).toContain("Informasi tentang user");
+    expect(context.includes("Lelucon internal")).toBe(false);
+    expect(formatUserMemoryContext([], 30)).toBe("");
+  });
+});

@@ -1,13 +1,10 @@
 import { ai, GEMINI_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
-import { shouldExtractMemory } from "@/lib/memory-policy";
-
-
-type ExtractedFact = {
-  category: string;
-  key: string;
-  content: string;
-};
+import {
+  INTERNAL_JOKE_CATEGORY,
+  sanitizeExtractedMemories,
+  shouldExtractMemory,
+} from "@/lib/memory-policy";
 
 export async function extractAndSaveUserMemories(params: {
   userText: string;
@@ -17,7 +14,11 @@ export async function extractAndSaveUserMemories(params: {
   if (!shouldExtractMemory(trimmed)) return;
 
   try {
-    const prompt = `Ekstrak fakta personal baru/stabil tentang user dari percakapan ini (hobi, rencana, preferensi, kondisi kerja/kuliah, tokoh/game favorit). Jangan simpan sapaan kosong atau emosi sesaat. Balas HANYA JSON array maksimal 3 item: [{"category":"...","key":"...","content":"..."}]. Kalau tidak ada, balas [].
+    const prompt = `Ekstrak fakta personal baru/stabil tentang user dari percakapan ini (hobi, rencana, preferensi, kondisi kerja/kuliah, tokoh/game favorit). Jangan simpan sapaan kosong atau emosi sesaat.
+
+Selain fakta, kamu boleh menyimpan PALING BANYAK SATU internal joke: lelucon, julukan, atau momen lucu yang jelas-jelas hanya dipahami user dan Laura dan berpotensi diungkit lagi berminggu-minggu kemudian. Simpan hanya yang benar-benar khas dan punya frasa/kode yang bisa jadi callback; jangan simpan tawa generik, candaan sekali lewat, atau setiap banter. Untuk internal joke gunakan category "${INTERNAL_JOKE_CATEGORY}", key slug pendek yang stabil (mis. "julukan-sugeng-rahayu"), dan content ringkas berisi frasa/momennya plus konteks pemicunya. Kalau ragu, jangan simpan. Fakta personal tetap prioritas kalau harus memilih.
+
+Balas HANYA JSON array maksimal 3 item: [{"category":"...","key":"...","content":"..."}]. Kalau tidak ada, balas [].
 
 User: ${trimmed}
 Laura: ${params.assistantReply.slice(0, 500)}`;
@@ -35,22 +36,12 @@ Laura: ${params.assistantReply.slice(0, 500)}`;
     if (!raw) return;
 
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return;
+    // Batas jumlah, normalisasi kategori internal joke, slug key, dan
+    // dedupe ditegakkan di sanitizeExtractedMemories, bukan hanya
+    // diminta lewat prompt.
+    const memories = sanitizeExtractedMemories(parsed);
 
-    for (const item of parsed.slice(0, 3) as ExtractedFact[]) {
-      if (
-        typeof item?.category !== "string" ||
-        typeof item?.key !== "string" ||
-        typeof item?.content !== "string"
-      ) {
-        continue;
-      }
-
-      const category = item.category.trim().slice(0, 40);
-      const key = item.key.trim().slice(0, 60);
-      const content = item.content.trim().slice(0, 300);
-      if (!category || !key || !content) continue;
-
+    for (const { category, key, content } of memories) {
       await pool.query(
         `insert into user_memories (category, key, content, updated_at)
          values ($1, $2, $3, now())
