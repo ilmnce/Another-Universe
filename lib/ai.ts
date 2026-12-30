@@ -195,3 +195,55 @@ export const ai = {
     generateContentStream,
   },
 };
+
+/**
+ * Responses API dengan sesi persisten di provider.
+ * FreeModel terbukti mendukungnya: request pertama disimpan
+ * provider, giliran lanjutan cukup mengirim input baru plus
+ * previous_response_id dan model mengingat konvo sebelumnya
+ * tanpa riwayat dikirim ulang.
+ */
+export async function createResponse(params: {
+  input: string;
+  previousResponseId?: string | null;
+  instructions?: string;
+  temperature?: number;
+}): Promise<{ id: string; text: string }> {
+  const apiKey = process.env.RIVER_API_KEY;
+  if (!apiKey) throw new Error("RIVER_API_KEY belum diisi.");
+  const res = await fetch(`${BASE_URL}/responses`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: LLM_MODEL,
+      input: params.input,
+      store: true,
+      ...(params.previousResponseId
+        ? { previous_response_id: params.previousResponseId }
+        : {}),
+      ...(params.instructions ? { instructions: params.instructions } : {}),
+      ...(params.temperature !== undefined
+        ? { temperature: params.temperature }
+        : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`Responses API error ${res.status}: ${body.slice(0, 500)}`);
+  }
+  const data = (await res.json()) as {
+    id?: string;
+    output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+  };
+  const text = (data.output ?? [])
+    .flatMap((o) => o.content ?? [])
+    .filter((c) => c.type === "output_text" && c.text)
+    .map((c) => c.text as string)
+    .join("\n")
+    .trim();
+  if (!data.id) throw new Error("Responses API tidak mengembalikan id.");
+  return { id: data.id, text };
+}

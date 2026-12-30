@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ai, LLM_MODEL } from "@/lib/ai";
+import { ai, createResponse, LLM_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
 import { buildCharacterPrompt, getCharacter, unlockCharacterChat, type AiCharacter } from "@/lib/characters";
 import { getPersonaMemoryContext,
@@ -70,6 +70,9 @@ function ensureOmniColumns(): Promise<void> {
       await pool.query(
         `alter table sessions add column if not exists omni_activated_at timestamptz`
       );
+      await pool.query(
+        `alter table sessions add column if not exists omni_last_response_id text`
+      );
     })().catch((err) => {
       omniColumnsEnsured = null;
       throw err;
@@ -81,34 +84,38 @@ function ensureOmniColumns(): Promise<void> {
 interface OmniHead {
   activationReply: string | null;
   contextFormat: string | null;
+  lastResponseId: string | null;
 }
 
 async function loadOmniHead(sessionId: string): Promise<OmniHead> {
   await ensureOmniColumns();
   const res = await pool.query(
-    `select omni_activation_reply, omni_context_format
+    `select omni_activation_reply, omni_context_format, omni_last_response_id
      from sessions where id = $1`,
     [sessionId]
   );
   return {
     activationReply: res.rows[0]?.omni_activation_reply ?? null,
     contextFormat: res.rows[0]?.omni_context_format ?? null,
+    lastResponseId: res.rows[0]?.omni_last_response_id ?? null,
   };
 }
 
 async function saveOmniHead(
   sessionId: string,
   activationReply: string,
-  contextFormat: string
+  contextFormat: string,
+  lastResponseId?: string | null
 ) {
   await ensureOmniColumns();
   await pool.query(
     `update sessions
      set omni_activation_reply = $2,
          omni_context_format = $3,
-         omni_activated_at = coalesce(omni_activated_at, now())
+         omni_activated_at = coalesce(omni_activated_at, now()),
+         omni_last_response_id = coalesce($4, omni_last_response_id)
      where id = $1`,
-    [sessionId, activationReply, contextFormat]
+    [sessionId, activationReply, contextFormat, lastResponseId ?? null]
   );
 }
 
@@ -117,18 +124,43 @@ async function saveOmniHead(
  * persis pesan pertama konvo baru. Balasan singkat model ditangkap
  * sebagai giliran internal, tidak ditampilkan ke user.
  */
-async function activateOmniDirector(): Promise<string> {
-  const result = await ai.models.generateContent({
-    model: LLM_MODEL,
-    contents: [
-      { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
-    ],
-    config: { temperature: 0.2 },
-  });
-  const reply = result.text?.trim();
-  return reply
-    ? reply.slice(0, 1000)
-    : "Omni-Director Active. All modules online. Awaiting scenario.";
+async function activateOmniDirector(): Promise<{
+  reply: string;
+  responseId: string | null;
+}> {
+  try {
+    const result = await createResponse({
+      input: OMNI_DIRECTOR_PROMPT,
+      temperature: 0.2,
+    });
+    return {
+      reply: result.text
+        ? result.text.slice(0, 1000)
+        : "Omni-Director Active. All modules online. Awaiting scenario.",
+      responseId: result.id,
+    };
+  } catch {
+    const result = await ai.models.generateContent({
+      model: LLM_MODEL,
+      contents: [{ role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] }],
+      config: { temperature: 0.2 },
+    });
+    const reply = result.text?.trim();
+    return {
+      reply: reply
+        ? reply.slice(0, 1000)
+        : "Omni-Director Active. All modules online. Awaiting scenario.",
+      responseId: null,
+    };
+  }
+}
+
+async function saveLastResponseId(sessionId: string, responseId: string) {
+  await ensureOmniColumns();
+  await pool.query(
+    `update sessions set omni_last_response_id = $2 where id = $1`,
+    [sessionId, responseId]
+  );
 }
 
 async function loadSessionMessages(sessionId: string) {
@@ -399,8 +431,11 @@ export async function POST(req: Request) {
     const isFreshConversation = messages.length === 0;
     const omniHead = await loadOmniHead(sessionId);
     let activationReply = omniHead.activationReply;
+    let activationResponseId: string | null = omniHead.lastResponseId;
     if (isFreshConversation && !activationReply) {
-      activationReply = await activateOmniDirector();
+      const activation = await activateOmniDirector();
+      activationReply = activation.reply;
+      activationResponseId = activation.responseId;
     }
 
     let userMessageId: string | null = null;
@@ -432,6 +467,10 @@ export async function POST(req: Request) {
 
     let contents: Array<{ role: string; parts: Array<{ text: string }> }>;
     let systemInstruction = STORY_INSTRUCTION;
+    // Jalur Responses API persisten: giliran lanjutan cukup
+    // mengirim input baru plus previous response id.
+    let persistentText: string | null = null;
+    let persistentResponseId: string | null = null;
 
     if (isFreshConversation) {
       // Pesan kedua konvo baru: format konteks cerita. Isinya data
@@ -472,11 +511,54 @@ export async function POST(req: Request) {
 
       // Simpan kepala internal sebelum request pembuka, supaya
       // percobaan ulang tidak aktivasi lagi.
-      await saveOmniHead(sessionId, activationReply ?? "", contextFormat);
+      await saveOmniHead(
+        sessionId,
+        activationReply ?? "",
+        contextFormat,
+        activationResponseId
+      );
+      if (activationResponseId) {
+        try {
+          const opened = await createResponse({
+            input: message
+              ? `${contextFormat}\n\n[Aksi atau ucapan pertama user]\n${message}`
+              : contextFormat,
+            previousResponseId: activationResponseId,
+            instructions: STORY_INSTRUCTION,
+            temperature: 0.9,
+          });
+          persistentText = opened.text;
+          persistentResponseId = opened.id;
+        } catch {
+          persistentText = null;
+        }
+      }
       contents = [
         { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
         { role: "model", parts: [{ text: activationReply ?? "" }] },
         { role: "user", parts: [{ text: contextFormat }] },
+        ...history,
+      ];
+    } else if (omniHead.lastResponseId && message) {
+      // Lanjutan persisten: provider mengingat konvo, kirim
+      // giliran baru saja memakai previous response id.
+      try {
+        const continued = await createResponse({
+          input: message,
+          previousResponseId: omniHead.lastResponseId,
+          instructions: `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`,
+          temperature: 0.9,
+        });
+        persistentText = continued.text;
+        persistentResponseId = continued.id;
+      } catch {
+        persistentText = null;
+      }
+      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      contents = [
+        { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
+        { role: "model", parts: [{ text: omniHead.activationReply ?? "" }] },
+        { role: "user", parts: [{ text: omniHead.contextFormat ?? "" }] },
         ...history,
       ];
     } else if (omniHead.activationReply && omniHead.contextFormat) {
@@ -501,14 +583,21 @@ export async function POST(req: Request) {
       contents = history;
     }
 
-    const result = await ai.models.generateContent({
-      model: LLM_MODEL,
-      contents,
-      config: {
-        systemInstruction,
-        temperature: 0.9,
-      },
-    });
+    const result = persistentText
+      ? { text: persistentText }
+      : await ai.models.generateContent({
+          model: LLM_MODEL,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.9,
+          },
+        });
+    if (persistentResponseId) {
+      await saveLastResponseId(sessionId, persistentResponseId).catch(
+        () => null
+      );
+    }
 
     // Jaga-jaga: teks aktivasi internal tidak boleh bocor ke user.
     const raw = (result.text?.trim() ?? "")
