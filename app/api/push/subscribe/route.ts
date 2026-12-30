@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import { getVapidPublicKey } from "@/lib/push";
+import { getCurrentUser } from "@/lib/current-user";
+
 
 /** Kunci publik VAPID untuk client saat subscribe. */
 export async function GET() {
@@ -16,6 +18,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const body = await req.json().catch(() => null);
     const endpoint = body?.endpoint;
     const p256dh = body?.keys?.p256dh;
@@ -32,11 +37,11 @@ export async function POST(req: Request) {
       );
     }
     await pool.query(
-      `insert into push_subscriptions (endpoint, p256dh, auth)
-       values ($1, $2, $3)
+      `insert into push_subscriptions (endpoint, p256dh, auth, user_id)
+       values ($1, $2, $3, $4)
        on conflict (endpoint)
-       do update set p256dh = excluded.p256dh, auth = excluded.auth`,
-      [endpoint, p256dh, auth]
+       do update set p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id`,
+      [endpoint, p256dh, auth, user.id]
     );
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -50,6 +55,9 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const body = await req.json().catch(() => null);
     const endpoint = body?.endpoint;
     if (typeof endpoint !== "string") {
@@ -58,8 +66,8 @@ export async function DELETE(req: Request) {
         { status: 400 }
       );
     }
-    await pool.query("delete from push_subscriptions where endpoint = $1", [
-      endpoint,
+    await pool.query("delete from push_subscriptions where endpoint = $1 and user_id = $2", [
+      endpoint, user.id,
     ]);
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -6,26 +6,31 @@ import {
 } from "@/lib/characters";
 import { getWorldState } from "@/lib/world";
 import { maybeDailyCompact } from "@/lib/compact";
+import { getCurrentUser } from "@/lib/current-user";
+
 
 export async function GET(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const slug = new URL(req.url).searchParams.get("slug");
     if (slug) {
-      const character = await getCharacter(slug);
+      const character = await getCharacter(user.id, slug);
       if (!character) {
         return NextResponse.json(
           { error: "Karakter tidak ditemukan." },
           { status: 404 }
         );
       }
-      const world = await getWorldState(character.id);
+      const world = await getWorldState(user.id, character.id);
       return NextResponse.json({ character, world });
     }
-    const characters = await listCharacters();
+    const characters = await listCharacters(user.id);
     const withWorld = await Promise.all(
       characters.map(async (character) => ({
         ...character,
-        world: await getWorldState(character.id),
+        world: await getWorldState(user.id, character.id),
       }))
     );
     return NextResponse.json({ characters: withWorld });
@@ -40,6 +45,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const body = await req.json().catch(() => null);
     const fullName =
       typeof body?.fullName === "string" ? body.fullName.trim() : "";
@@ -49,7 +57,7 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    const character = await createCharacter({
+    const character = await createCharacter(user.id, {
       fullName,
       physicalDescription: body?.physicalDescription,
       personality: body?.personality,
@@ -58,7 +66,7 @@ export async function POST(req: Request) {
       nationality: body?.nationality,
       otherDescription: body?.otherDescription,
     });
-    await maybeDailyCompact(character.id);
+    await maybeDailyCompact(user.id, character.id);
     return NextResponse.json({ character }, { status: 201 });
   } catch (error) {
     console.error("Characters POST error:", error);

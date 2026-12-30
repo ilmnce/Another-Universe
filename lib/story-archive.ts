@@ -50,6 +50,7 @@ function formatDayLabel(dateKey: string, todayKey: string): string {
 }
 
 export async function listStoryArchive(
+  userId: string,
   personaId: string,
   activeSessionId: string | null
 ): Promise<StoryArchiveDay[]> {
@@ -63,12 +64,12 @@ export async function listStoryArchive(
              order by id asc limit 1) as preview
      from sessions s
      left join messages m on m.session_id = s.id
-     where coalesce(s.mode, 'chat') = 'story'
+     where s.user_id = $2 and coalesce(s.mode, 'chat') = 'story'
        and coalesce(s.persona_id, 'laura') = $1
      group by s.id
      order by s.created_at desc
      limit 200`,
-    [personaId]
+    [personaId, userId]
   );
 
   const sessions: StoryArchiveSession[] = res.rows
@@ -123,6 +124,7 @@ export async function listStoryArchive(
 
 /** Ringkasan sesi story sebelumnya untuk konteks sesi baru. */
 export async function getPreviousStorySummary(
+  userId: string,
   personaId: string,
   excludeSessionId: string | null
 ): Promise<string> {
@@ -135,13 +137,13 @@ export async function getPreviousStorySummary(
                      where session_id = s.id
                      order by id desc limit 6) tail) as tail
        from sessions s
-       where coalesce(s.mode, 'chat') = 'story'
+       where s.user_id = $3 and coalesce(s.mode, 'chat') = 'story'
          and coalesce(s.persona_id, 'laura') = $1
          and ($2::uuid is null or s.id <> $2::uuid)
          and exists (select 1 from messages where session_id = s.id)
        order by s.created_at desc
        limit 1`,
-      [personaId, excludeSessionId]
+      [personaId, excludeSessionId, userId]
     );
     const row = res.rows[0];
     if (!row?.tail) return "";

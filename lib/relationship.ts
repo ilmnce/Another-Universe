@@ -17,13 +17,14 @@ export type RelationshipState = {
   lastInteractionAt: string;
 };
 
-export async function getRelationshipState(): Promise<RelationshipState> {
+export async function getRelationshipState(userId: string, personaId = "laura"): Promise<RelationshipState> {
   try {
     const res = await pool.query(
       `select closeness, mood, last_interaction_at
        from relationship_state
-       where id = 'default'
-       limit 1`
+       where user_id = $1 and persona_id = $2
+       limit 1`,
+      [userId, personaId]
     );
     const row = res.rows[0];
     if (!row) {
@@ -86,7 +87,7 @@ ${buildMoodContext(autoMood)}
 `.trim();
 }
 
-export async function updateRelationshipAfterTurn(params: {
+export async function updateRelationshipAfterTurn(userId: string, personaId: string, params: {
   userText: string;
   hasImage: boolean;
   lastInteractionAt: string;
@@ -111,13 +112,14 @@ export async function updateRelationshipAfterTurn(params: {
     });
 
     await pool.query(
-      `update relationship_state
-       set closeness = greatest(0, least(100, closeness + $1)),
+      `insert into relationship_state (id, user_id, persona_id, closeness, mood, last_interaction_at, updated_at)
+       values ($3 || ':' || $4, $3, $4, greatest(0, least(100, 10 + $1)), $2, now(), now())
+       on conflict (user_id, persona_id) do update set
+           closeness = greatest(0, least(100, relationship_state.closeness + $1)),
            mood = $2,
            last_interaction_at = now(),
-           updated_at = now()
-       where id = 'default'`,
-      [delta, mood]
+           updated_at = now()`,
+      [delta, mood, userId, personaId]
     );
   } catch (err) {
     console.error("Failed to update relationship_state:", err);

@@ -7,25 +7,29 @@ import {
 } from "@/lib/presence-server";
 import { isUuid } from "@/lib/validation";
 import { getWorldState } from "@/lib/world";
+import { getCurrentUser } from "@/lib/current-user";
+
 
 /**
  * Status Laura sekarang, plus apakah ada pesan user yang belum dibalas
  * di sesi ini (antrean balasan tertunda saat offline).
  */
 export async function GET(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
   const sessionId = new URL(req.url).searchParams.get("sessionId");
   const [presence, world] = await Promise.all([
-    getPresence(),
-    getWorldState("laura"),
+    getPresence(user.id),
+    getWorldState(user.id, "laura"),
   ]);
 
   let pendingMessageId: string | null = null;
   if (isUuid(sessionId)) {
     try {
       const res = await pool.query(
-        `select id, role from messages where session_id = $1
-         order by id desc limit 1`,
-        [sessionId]
+        `select m.id, m.role from messages m join sessions s on s.id = m.session_id where m.session_id = $1 and s.user_id = $2
+         order by m.id desc limit 1`,
+        [sessionId, user.id]
       );
       const last = res.rows[0];
       if (last?.role === "user") pendingMessageId = String(last.id);
@@ -43,20 +47,22 @@ export async function GET(req: Request) {
  * hanya mengubah statusnya.
  */
 export async function POST(req: Request) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
   const body = await req.json().catch(() => null);
   const action = body?.action;
 
   if (action === "reply-now" || action === "online") {
-    const presence = await forcePresence("online", 20);
+    const presence = await forcePresence(user.id, "online", 20);
     return NextResponse.json(presence);
   }
   if (action === "offline") {
     const minutes = Math.min(Math.max(Number(body?.minutes) || 30, 1), 720);
-    const presence = await forcePresence("offline", minutes);
+    const presence = await forcePresence(user.id, "offline", minutes);
     return NextResponse.json(presence);
   }
   if (action === "clear") {
-    const presence = await clearForcedPresence();
+    const presence = await clearForcedPresence(user.id);
     return NextResponse.json(presence);
   }
   return NextResponse.json({ error: "action tidak dikenal." }, { status: 400 });

@@ -34,7 +34,7 @@ export function formatTimeGap(lastCreatedAt: Date | string | null): string {
  * dan sapaan pagi bisa mendarat di sesi yang berbeda dari balasannya.
  * Gagal query = konteks dilewati, chat tetap jalan, sama seperti cuaca.
  */
-async function loadLateAppearanceContext(now: Date): Promise<string> {
+async function loadLateAppearanceContext(userId: string, now: Date): Promise<string> {
   // Gerbang murah: sebelum 10.30 WIB hari ini tidak mungkin kesiangan,
   // jadi tidak perlu query sama sekali.
   const { hour, minute } = getWibParts(now);
@@ -47,11 +47,11 @@ async function loadLateAppearanceContext(now: Date): Promise<string> {
       )
     );
     const { rows } = await pool.query(
-      `select role, is_proactive, created_at from messages
-       where created_at >= $1 and created_at <= $2
-         and (role = 'user' or (role = 'assistant' and is_proactive = true))
-       order by created_at asc`,
-      [since, now]
+      `select m.role, m.is_proactive, m.created_at from messages m join sessions s on s.id = m.session_id
+       where s.user_id = $3 and m.created_at >= $1 and m.created_at <= $2
+         and (m.role = 'user' or (m.role = 'assistant' and m.is_proactive = true))
+       order by m.created_at asc`,
+      [since, now, userId]
     );
     const stamps: MessageStamp[] = rows.map(
       (r: {
@@ -78,7 +78,7 @@ async function loadLateAppearanceContext(now: Date): Promise<string> {
  * tersimpan, jadi hitungan 1 berarti ini pesan pertamanya malam ini.
  * Gagal query = konteks dilewati, chat tetap jalan, sama seperti cuaca.
  */
-async function loadGoodnightContext(now: Date): Promise<string> {
+async function loadGoodnightContext(userId: string, now: Date): Promise<string> {
   // Gerbang murah: di luar jendela 00.00-04.59 WIB tidak perlu query.
   const { hour, minute } = getWibParts(now);
   const minutes = hour * 60 + minute;
@@ -91,9 +91,9 @@ async function loadGoodnightContext(now: Date): Promise<string> {
 
   try {
     const { rows } = await pool.query(
-      `select count(*)::int as count from messages
-       where role = 'user' and created_at >= $1 and created_at <= $2`,
-      [startOfWibDay(now), now]
+      `select count(*)::int as count from messages m join sessions s on s.id = m.session_id
+       where s.user_id = $3 and m.role = 'user' and m.created_at >= $1 and m.created_at <= $2`,
+      [startOfWibDay(now), now, userId]
     );
     return buildGoodnightContext(rows[0]?.count ?? 0, now);
   } catch (err) {
@@ -103,6 +103,7 @@ async function loadGoodnightContext(now: Date): Promise<string> {
 }
 
 export async function buildTimeContext(
+  userId: string,
   lastUserMessageCreatedAt: Date | string | null,
   options: { includeLateAppearance?: boolean; includeGoodnight?: boolean } = {}
 ): Promise<string> {
@@ -116,14 +117,14 @@ export async function buildTimeContext(
   // chat). Di jalur proaktif user belum muncul, dan di jalur edit pesan
   // momennya bukan kemunculan pertama, jadi keduanya tidak ikut.
   const lateAppearance = options.includeLateAppearance
-    ? await loadLateAppearanceContext(now)
+    ? await loadLateAppearanceContext(userId, now)
     : "";
   // Pamit tidur juga hanya dinilai di jalur chat: jalur proaktif sudah
   // berhenti oleh quiet hours, dan edit pesan bukan momen pamit.
   // Jendelanya (00.00-04.59) tidak tumpang tindih dengan kesiangan
   // (lewat 10.30), jadi tidak ada omelan ganda dalam satu balasan.
   const goodnight = options.includeGoodnight
-    ? await loadGoodnightContext(now)
+    ? await loadGoodnightContext(userId, now)
     : "";
   const extra = [calendar, agenda, weather, lateAppearance, goodnight]
     .filter(Boolean)
@@ -178,7 +179,7 @@ export function formatUserMemoryContext(
   return `\n\n${sections.join("\n\n")}`;
 }
 
-export async function getUserMemoryContext(limit = 30): Promise<string> {
+export async function getUserMemoryContext(userId: string, limit = 30): Promise<string> {
   try {
     // Dua query terpisah: memori biasa memakai jatah `limit` penuh
     // seperti sebelumnya, internal jokes jatah kecilnya sendiri.
@@ -186,18 +187,18 @@ export async function getUserMemoryContext(limit = 30): Promise<string> {
       pool.query(
         `SELECT category, key, content
          FROM user_memories
-         WHERE category <> $2
+         WHERE user_id = $3 AND category <> $2
          ORDER BY updated_at DESC
          LIMIT $1`,
-        [limit, INTERNAL_JOKE_CATEGORY]
+        [limit, INTERNAL_JOKE_CATEGORY, userId]
       ),
       pool.query(
         `SELECT category, key, content
          FROM user_memories
-         WHERE category = $2
+         WHERE user_id = $3 AND category = $2
          ORDER BY updated_at DESC
          LIMIT $1`,
-        [MAX_INTERNAL_JOKES_IN_PROMPT, INTERNAL_JOKE_CATEGORY]
+        [MAX_INTERNAL_JOKES_IN_PROMPT, INTERNAL_JOKE_CATEGORY, userId]
       ),
     ]);
 

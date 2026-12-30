@@ -5,6 +5,8 @@ import { buildTimeContext, getUserMemoryContext } from "@/lib/context";
 import { isUuid, MAX_MESSAGE_CHARS } from "@/lib/validation";
 import { buildTypingInstruction, getTypingPersonality } from "@/lib/typing-personality";
 import { CHAT_DELIVERY_HEADERS, deliverReplyStream } from "@/lib/chat-delivery";
+import { getCurrentUser } from "@/lib/current-user";
+import { sessionExists } from "@/lib/sessions";
 
 
 type RouteContext = {
@@ -13,6 +15,9 @@ type RouteContext = {
 
 export async function DELETE(req: Request, context: RouteContext) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return Response.json({ error: "Belum login." }, { status: 401 });
+    
     const { id } = await context.params;
     const { searchParams } = new URL(req.url);
     const sessionId = searchParams.get("sessionId");
@@ -24,6 +29,7 @@ export async function DELETE(req: Request, context: RouteContext) {
       );
     }
 
+    if (!(await sessionExists(user.id, sessionId))) return Response.json({ error: "Pesan tidak ditemukan." }, { status: 404 });
     const res = await pool.query(
       "delete from messages where id = $1 and session_id = $2 returning id",
       [id, sessionId]
@@ -45,6 +51,9 @@ export async function DELETE(req: Request, context: RouteContext) {
 
 export async function PATCH(req: Request, context: RouteContext) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return Response.json({ error: "Belum login." }, { status: 401 });
+    
     const { id } = await context.params;
     const { sessionId, content } = await req.json();
 
@@ -62,6 +71,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       );
     }
 
+    if (!(await sessionExists(user.id, sessionId))) return Response.json({ error: "Pesan tidak ditemukan." }, { status: 404 });
     const cleanContent = content.trim();
 
     // Transaksi harus berjalan di SATU koneksi yang sama. pool.query()
@@ -139,8 +149,8 @@ export async function PATCH(req: Request, context: RouteContext) {
       })
     );
 
-    const userContext = await getUserMemoryContext();
-    const timeContext = await buildTimeContext(target.created_at);
+    const userContext = await getUserMemoryContext(user.id);
+    const timeContext = await buildTimeContext(user.id, target.created_at);
     const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}\n${buildTypingInstruction(getTypingPersonality("laura"))}`;
 
     const stream = await ai.models.generateContentStream({

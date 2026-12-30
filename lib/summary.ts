@@ -5,12 +5,13 @@ import { shouldUpdateSummary } from "@/lib/summary-policy";
 
 /** Ringkasan tersimpan untuk satu sesi, atau null kalau belum ada / gagal dibaca. */
 export async function getSessionSummary(
+  userId: string,
   sessionId: string
 ): Promise<string | null> {
   try {
     const res = await pool.query(
-      "select summary from sessions where id = $1 limit 1",
-      [sessionId]
+      "select summary from sessions where id = $1 and user_id = $2 limit 1",
+      [sessionId, userId]
     );
     const summary = res.rows[0]?.summary;
     return typeof summary === "string" && summary.trim() ? summary : null;
@@ -21,15 +22,17 @@ export async function getSessionSummary(
 }
 
 /** Ringkasan sesi paling baru beraktivitas (fallback Inspector). */
-export async function getLatestSessionSummary(): Promise<string | null> {
+export async function getLatestSessionSummary(userId: string): Promise<string | null> {
   try {
     const res = await pool.query(
       `select s.summary
        from sessions s
        left join messages m on m.session_id = s.id
+       where s.user_id = $1
        group by s.id
        order by coalesce(max(m.created_at), s.created_at) desc
-       limit 1`
+       limit 1`,
+      [userId]
     );
     const summary = res.rows[0]?.summary;
     return typeof summary === "string" && summary.trim() ? summary : null;
@@ -54,11 +57,11 @@ Pakai ini sebagai latar ingatan saja. Jangan membacakan atau menyebut "ringkasan
  * Dipanggil dari after() di route chat, jadi tidak memperlambat balasan.
  * Kegagalan di sini tidak boleh menjatuhkan apa pun — cukup dicatat.
  */
-export async function maybeUpdateSessionSummary(sessionId: string): Promise<void> {
+export async function maybeUpdateSessionSummary(userId: string, sessionId: string): Promise<void> {
   try {
     const sessionRes = await pool.query(
-      "select summary, summary_updated_at from sessions where id = $1 limit 1",
-      [sessionId]
+      "select summary, summary_updated_at from sessions where id = $1 and user_id = $2 limit 1",
+      [sessionId, userId]
     );
     const previousSummary: string | null = sessionRes.rows[0]?.summary ?? null;
     const summaryUpdatedAt: Date | string | null =
@@ -118,8 +121,8 @@ export async function maybeUpdateSessionSummary(sessionId: string): Promise<void
     if (!summary) return;
 
     await pool.query(
-      "update sessions set summary = $1, summary_updated_at = now() where id = $2",
-      [summary, sessionId]
+      "update sessions set summary = $1, summary_updated_at = now() where id = $2 and user_id = $3",
+      [summary, sessionId, userId]
     );
   } catch (err) {
     console.error("Session summary skipped/failed:", err);

@@ -7,6 +7,7 @@ import { LAURA_FRIEND } from "@/lib/ai-friends";
 import { getPresence } from "@/lib/presence-server";
 import { getWorldState } from "@/lib/world";
 import { listCharacters } from "@/lib/characters";
+import { getCurrentUser } from "@/lib/current-user";
 import {
   EmptyFriendSlot,
   formatTime,
@@ -15,18 +16,20 @@ import {
 } from "@/components/app/ui";
 
 async function loadChats() {
+  const user = await getCurrentUser();
+  if (!user) return { latest: null, dbUp: true, presence: null, world: null, others: [] };
   const [presence, world, characters] = await Promise.all([
-    getPresence().catch(() => null),
-    getWorldState("laura").catch(() => null),
-    listCharacters().catch(() => []),
+    getPresence(user.id).catch(() => null),
+    getWorldState(user.id, "laura").catch(() => null),
+    listCharacters(user.id).catch(() => []),
   ]);
   const others = await Promise.all(
     characters
       .filter((c) => c.id !== "laura")
-      .map(async (c) => ({ ...c, world: await getWorldState(c.id).catch(() => null) }))
+      .map(async (c) => ({ ...c, world: await getWorldState(user.id, c.id).catch(() => null) }))
   );
   try {
-    const sessions = await listSessions(1);
+    const sessions = await listSessions(user.id, 1);
     return { latest: sessions[0] ?? null, dbUp: true, presence, world, others };
   } catch (err) {
     console.error("Daftar chat gagal dimuat:", err);

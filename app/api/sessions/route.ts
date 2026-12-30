@@ -8,6 +8,8 @@ import {
   sessionExists,
 } from "@/lib/sessions";
 import { isUuid } from "@/lib/validation";
+import { getCurrentUser } from "@/lib/current-user";
+import { getCharacter } from "@/lib/characters";
 
 /**
  * GET /api/sessions                -> sesi paling baru beraktivitas + daftar sesi
@@ -20,6 +22,9 @@ import { isUuid } from "@/lib/validation";
  */
 export async function GET(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const { searchParams } = new URL(req.url);
     const requestedId = searchParams.get("sessionId");
     const personaId = searchParams.get("persona") || "laura";
@@ -32,7 +37,7 @@ export async function GET(req: Request) {
           { status: 400 }
         );
       }
-      if (!(await sessionExists(requestedId))) {
+      if (!(await sessionExists(user.id, requestedId))) {
         return NextResponse.json(
           { error: "Sesi tidak ditemukan." },
           { status: 404 }
@@ -40,9 +45,10 @@ export async function GET(req: Request) {
       }
       sessionId = requestedId;
     } else {
-      sessionId = await getMostActiveSessionId("chat", personaId);
+      if (!(await getCharacter(user.id, personaId))) return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
+      sessionId = await getMostActiveSessionId(user.id, "chat", personaId);
       if (!sessionId) {
-        sessionId = await createSession("Curhat Bot", "chat", personaId);
+        sessionId = await createSession(user.id, "Curhat Bot", "chat", personaId);
       }
     }
 
@@ -87,7 +93,7 @@ export async function GET(req: Request) {
 
     const [messagesRes, sessions] = await Promise.all([
       messagesQuery,
-      listSessions(50, "chat", personaId),
+      listSessions(user.id, 50, "chat", personaId),
     ]);
 
     const hasMore = messagesRes.rows.length > limit;
@@ -131,11 +137,15 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const body = await req.json().catch(() => null);
     const personaId =
       typeof body?.persona === "string" && body.persona ? body.persona : "laura";
-    const sessionId = await createSession("Obrolan baru", "chat", personaId);
-    const sessions = await listSessions(50, "chat", personaId);
+    if (!(await getCharacter(user.id, personaId))) return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
+    const sessionId = await createSession(user.id, "Obrolan baru", "chat", personaId);
+    const sessions = await listSessions(user.id, 50, "chat", personaId);
     return NextResponse.json({ sessionId, messages: [], sessions });
   } catch (error) {
     console.error("Sessions POST error:", error);
@@ -148,6 +158,9 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const { searchParams } = new URL(req.url);
     const sessionId = searchParams.get("sessionId");
     const mode = searchParams.get("mode");
@@ -159,13 +172,16 @@ export async function DELETE(req: Request) {
       );
     }
 
+    if (!(await sessionExists(user.id, sessionId))) {
+      return NextResponse.json({ error: "Sesi tidak ditemukan." }, { status: 404 });
+    }
     if (mode === "session") {
       // Pesan ikut terhapus lewat foreign key cascade; hapus eksplisit
       // juga supaya tetap benar kalau skema live tidak punya cascade.
       await pool.query("delete from messages where session_id = $1", [
         sessionId,
       ]);
-      await pool.query("delete from sessions where id = $1", [sessionId]);
+      await pool.query("delete from sessions where id = $1 and user_id = $2", [sessionId, user.id]);
     } else {
       await pool.query("delete from messages where session_id = $1", [
         sessionId,

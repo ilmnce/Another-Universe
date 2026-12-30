@@ -10,6 +10,8 @@ import {
   isUuid,
   MAX_IMAGE_DATA_URL_CHARS,
 } from "@/lib/validation";
+import { getCurrentUser } from "@/lib/current-user";
+import { sessionExists } from "@/lib/sessions";
 
 function parseBase64Image(dataUrl: string): { mimeType: string; buffer: Buffer } | null {
   const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
@@ -22,6 +24,9 @@ function parseBase64Image(dataUrl: string): { mimeType: string; buffer: Buffer }
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const cfg = getSupabaseStorageConfig();
     if (!cfg) {
       return NextResponse.json(
@@ -38,6 +43,9 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!(await sessionExists(user.id, sessionId))) {
+      return NextResponse.json({ error: "Sesi tidak ditemukan." }, { status: 404 });
+    }
     if (imageData.length > MAX_IMAGE_DATA_URL_CHARS) {
       return NextResponse.json(
         { error: "Gambar terlalu besar." },

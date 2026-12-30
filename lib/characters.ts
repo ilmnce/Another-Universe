@@ -101,28 +101,30 @@ export const LAURA_CHARACTER: AiCharacter = {
   createdAt: "2026-12-29T00:00:00.000Z",
 };
 
-export async function listCharacters(): Promise<AiCharacter[]> {
+export async function listCharacters(userId: string): Promise<AiCharacter[]> {
   await ensureCharacterTables();
   const res = await pool.query(
-    `select * from ai_characters order by created_at asc`
+    `select * from ai_characters where owner_id = $1 order by created_at asc`,
+    [userId]
   );
   return [LAURA_CHARACTER, ...res.rows.map(rowToCharacter)];
 }
 
 export async function getCharacter(
+  userId: string,
   slug: string
 ): Promise<AiCharacter | null> {
   const id = slugifyPersona(slug);
   if (id === "laura") return LAURA_CHARACTER;
   await ensureCharacterTables();
   const res = await pool.query(
-    `select * from ai_characters where id = $1 limit 1`,
-    [id]
+    `select * from ai_characters where id = $1 and owner_id = $2 limit 1`,
+    [id, userId]
   );
   return res.rows[0] ? rowToCharacter(res.rows[0]) : null;
 }
 
-export async function createCharacter(input: {
+export async function createCharacter(userId: string, input: {
   fullName: string;
   physicalDescription?: string;
   personality?: string;
@@ -134,7 +136,7 @@ export async function createCharacter(input: {
   await ensureCharacterTables();
   const fullName = input.fullName.trim().replace(/\s+/g, " ").slice(0, 80);
   let id = slugifyPersona(fullName);
-  const existing = await pool.query(`select id from ai_characters`);
+  const existing = await pool.query(`select id from ai_characters where owner_id = $1`, [userId]);
   const taken = new Set(["laura", ...existing.rows.map((r) => String(r.id))]);
   if (taken.has(id)) {
     let suffix = 2;
@@ -143,8 +145,8 @@ export async function createCharacter(input: {
   }
   const res = await pool.query(
     `insert into ai_characters
-       (id, full_name, physical_description, personality, mental_state, relationship, nationality, other_description, chat_unlocked)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,false) returning *`,
+       (id, full_name, physical_description, personality, mental_state, relationship, nationality, other_description, chat_unlocked, owner_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,false,$9) returning *`,
     [
       id,
       fullName,
@@ -154,17 +156,18 @@ export async function createCharacter(input: {
       (input.relationship ?? "").trim().slice(0, 2000),
       (input.nationality ?? "").trim().slice(0, 120),
       (input.otherDescription ?? "").trim().slice(0, 4000),
+      userId,
     ]
   );
   return rowToCharacter(res.rows[0]);
 }
 
-export async function unlockCharacterChat(id: string): Promise<void> {
+export async function unlockCharacterChat(userId: string, id: string): Promise<void> {
   if (id === "laura") return;
   await ensureCharacterTables();
   await pool.query(
-    `update ai_characters set chat_unlocked = true where id = $1`,
-    [id]
+    `update ai_characters set chat_unlocked = true where id = $1 and owner_id = $2`,
+    [id, userId]
   );
 }
 

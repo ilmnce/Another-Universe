@@ -10,24 +10,24 @@ import { ensureWorldTables } from "@/lib/world";
  * Jalan saat hari berganti atau pertama dibuka di hari baru, karena
  * serverless tidak selalu punya pekerja latar.
  */
-export async function maybeDailyCompact(personaId: string): Promise<void> {
+export async function maybeDailyCompact(userId: string, personaId: string): Promise<void> {
   try {
     await Promise.all([ensureCharacterTables(), ensureWorldTables()]);
     const days = await pool.query(
       `select distinct (m.created_at at time zone 'Asia/Jakarta')::date as day
        from messages m
        join sessions s on s.id = m.session_id
-       where coalesce(s.persona_id, 'laura') = $1
+       where s.user_id = $2 and coalesce(s.persona_id, 'laura') = $1
          and (m.created_at at time zone 'Asia/Jakarta')::date
              < (now() at time zone 'Asia/Jakarta')::date
          and not exists (
            select 1 from persona_memories pm
-           where pm.persona_id = $1
+           where pm.user_id = $2 and pm.persona_id = $1
              and pm.day = (m.created_at at time zone 'Asia/Jakarta')::date
          )
        order by day asc
        limit 3`,
-      [personaId]
+      [personaId, userId]
     );
 
     for (const row of days.rows) {
@@ -36,11 +36,11 @@ export async function maybeDailyCompact(personaId: string): Promise<void> {
         `select coalesce(s.mode,'chat') as mode, m.role, m.content
          from messages m
          join sessions s on s.id = m.session_id
-         where coalesce(s.persona_id, 'laura') = $1
+         where s.user_id = $3 and coalesce(s.persona_id, 'laura') = $1
            and (m.created_at at time zone 'Asia/Jakarta')::date = $2
          order by m.id asc
          limit 300`,
-        [personaId, day]
+        [personaId, day, userId]
       );
       if (msgs.rows.length === 0) continue;
       // Lapis pertama: transcript mentah hari itu disimpan apa
@@ -52,10 +52,10 @@ export async function maybeDailyCompact(personaId: string): Promise<void> {
         )
         .join("\n");
       await pool.query(
-        `insert into persona_transcripts (persona_id, day, transcript)
-         values ($1, $2, $3)
-         on conflict (persona_id, day) do update set transcript = excluded.transcript`,
-        [personaId, day, rawTranscript]
+        `insert into persona_transcripts (persona_id, day, transcript, user_id)
+         values ($1, $2, $3, $4)
+         on conflict (user_id, persona_id, day) do update set transcript = excluded.transcript`,
+        [personaId, day, rawTranscript, userId]
       );
       const transcript = msgs.rows
         .map(
@@ -73,10 +73,10 @@ export async function maybeDailyCompact(personaId: string): Promise<void> {
       const summary = result.text?.trim();
       if (!summary) continue;
       await pool.query(
-        `insert into persona_memories (persona_id, day, summary)
-         values ($1, $2, $3)
-         on conflict (persona_id, day) do update set summary = excluded.summary`,
-        [personaId, day, summary.slice(0, 6000)]
+        `insert into persona_memories (persona_id, day, summary, user_id)
+         values ($1, $2, $3, $4)
+         on conflict (user_id, persona_id, day) do update set summary = excluded.summary`,
+        [personaId, day, summary.slice(0, 6000), userId]
       );
     }
   } catch (err) {
@@ -86,6 +86,7 @@ export async function maybeDailyCompact(personaId: string): Promise<void> {
 
 /** Memori hasil compact terbaru untuk dibawa ke prompt. */
 export async function getPersonaMemoryContext(
+  userId: string,
   personaId: string,
   limit = 7
 ): Promise<string> {
@@ -93,8 +94,8 @@ export async function getPersonaMemoryContext(
     await ensureCharacterTables();
     const res = await pool.query(
       `select day, summary from persona_memories
-       where persona_id = $1 order by day desc limit $2`,
-      [personaId, limit]
+       where user_id = $3 and persona_id = $1 order by day desc limit $2`,
+      [personaId, limit, userId]
     );
     if (res.rows.length === 0) return "";
     const lines = res.rows
@@ -116,6 +117,7 @@ export async function getPersonaMemoryContext(
  * transcript adalah sumber akuratnya.
  */
 export async function getTranscriptContext(
+  userId: string,
   personaId: string,
   userText: string
 ): Promise<string> {
@@ -150,8 +152,8 @@ export async function getTranscriptContext(
     ).slice(0, 6);
     const res = await pool.query(
       `select day, transcript from persona_transcripts
-       where persona_id = $1 order by day desc limit 14`,
-      [personaId]
+       where user_id = $2 and persona_id = $1 order by day desc limit 14`,
+      [personaId, userId]
     );
     const excerpts: string[] = [];
     for (const row of res.rows) {

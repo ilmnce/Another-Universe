@@ -16,6 +16,7 @@ import { getWibParts, hoursBetween, startOfWibDay } from "@/lib/time";
 import { buildSummaryContext, getSessionSummary } from "@/lib/summary";
 import { getMostActiveSessionId } from "@/lib/sessions";
 import { sendPushToAll } from "@/lib/push";
+import { ensureOwnership } from "@/lib/ownership";
 
 
 /**
@@ -48,15 +49,21 @@ export async function GET(req: Request) {
 
     // Pesan proaktif masuk ke sesi yang terakhir beraktivitas,
     // bukan sesi kosong yang baru dibuat.
-    const sessionId = await getMostActiveSessionId();
+    await ensureOwnership();
+    const ownerRes = await pool.query(
+      "select id from app_users order by created_at asc limit 1"
+    );
+    const ownerId: string | null = ownerRes.rows[0]?.id ?? null;
+    if (!ownerId) return NextResponse.json({ skipped: "no_owner", dryRun });
+    const sessionId = await getMostActiveSessionId(ownerId);
     if (!sessionId) {
       return NextResponse.json({ skipped: "no_session", dryRun });
     }
 
     const [rel, stateRes, countRes] = await Promise.all([
-      getRelationshipState(),
+      getRelationshipState(ownerId),
       pool.query(
-        "select last_proactive_at, proactive_paused_until from relationship_state where id = 'default' limit 1"
+        "select last_proactive_at, proactive_paused_until from relationship_state where user_id = $1 and persona_id = 'laura' limit 1", [ownerId]
       ),
       pool.query(
         `select count(*)::int as total from messages
@@ -111,11 +118,11 @@ export async function GET(req: Request) {
     const claimRes = await pool.query(
       `update relationship_state
        set last_proactive_at = now(), updated_at = now()
-       where id = 'default'
+       where user_id = $2 and persona_id = 'laura'
          and (last_proactive_at is null
               or last_proactive_at <= now() - ($1 || ' hours')::interval)
        returning last_proactive_at`,
-      [PROACTIVE_RULES.cooldownHours]
+      [PROACTIVE_RULES.cooldownHours, ownerId]
     );
     const claimedAt: Date | null = claimRes.rows[0]?.last_proactive_at
       ? new Date(claimRes.rows[0].last_proactive_at)
@@ -137,8 +144,8 @@ export async function GET(req: Request) {
         await pool.query(
           `update relationship_state
            set last_proactive_at = $1, updated_at = now()
-           where id = 'default' and last_proactive_at = $2`,
-          [lastProactiveAt, claimedAt]
+           where user_id = $3 and persona_id = 'laura' and last_proactive_at = $2`,
+          [lastProactiveAt, claimedAt, ownerId]
         );
       } catch (err) {
         console.error("Failed to release proactive claim:", err);
@@ -150,10 +157,10 @@ export async function GET(req: Request) {
       const includeLore =
         triggerType === "medium_idle" || triggerType === "long_idle";
       const [userContext, summary] = await Promise.all([
-        getUserMemoryContext(20),
-        getSessionSummary(sessionId),
+        getUserMemoryContext(ownerId, 20),
+        getSessionSummary(ownerId, sessionId),
       ]);
-      const timeContext = await buildTimeContext(rel.lastInteractionAt);
+      const timeContext = await buildTimeContext(ownerId, rel.lastInteractionAt);
       const relationshipContext = buildRelationshipContext(rel, now);
       const summaryContext = buildSummaryContext(summary);
 
@@ -209,7 +216,7 @@ export async function GET(req: Request) {
       );
 
       // Colek perangkatnya juga; kegagalan push tidak membatalkan pesan.
-      await sendPushToAll({
+      await sendPushToAll(ownerId, {
         title: "Laura",
         body: text.slice(0, 140),
         url: "/",

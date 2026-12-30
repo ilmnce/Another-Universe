@@ -36,6 +36,8 @@ import {
   setWorldLocation,
   touchWorldState,
 } from "@/lib/world";
+import { getCurrentUser } from "@/lib/current-user";
+import { sessionExists } from "@/lib/sessions";
 
 
 type ParsedImage = { mimeType: string; base64: string };
@@ -52,6 +54,9 @@ function parseImageDataUrl(dataUrl: unknown): ParsedImage | null {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return Response.json({ error: "Belum login." }, { status: 401 });
+    
     const {
       sessionId,
       message,
@@ -62,6 +67,7 @@ export async function POST(req: Request) {
       persona,
     } = await req.json();
     const character = await getCharacter(
+      user.id,
       typeof persona === "string" && persona ? persona : "laura"
     );
     if (!character) {
@@ -76,13 +82,16 @@ export async function POST(req: Request) {
         { status: 403 }
       );
     }
-    await maybeDailyCompact(character.id);
+    await maybeDailyCompact(user.id, character.id);
 
     if (!isUuid(sessionId)) {
       return Response.json(
         { error: "sessionId tidak valid." },
         { status: 400 }
       );
+    }
+    if (!(await sessionExists(user.id, sessionId))) {
+      return Response.json({ error: "Sesi tidak ditemukan." }, { status: 404 });
     }
 
     if (typeof message === "string" && message.length > MAX_MESSAGE_CHARS) {
@@ -205,7 +214,7 @@ export async function POST(req: Request) {
       userMessageId = insertedUser.rows[0]?.id;
       // Sesi baru berjudul bawaan: ganti dengan potongan pesan pertama.
       if (cleanMessage) {
-        await maybeAutoTitleSession(sessionId, cleanMessage);
+        await maybeAutoTitleSession(user.id, sessionId, cleanMessage);
       }
     }
 
@@ -216,9 +225,9 @@ export async function POST(req: Request) {
     if (character.id !== "laura") {
       // Persona baru belum punya jadwal kehadiran sendiri.
     } else if (existingRetry) {
-      await forcePresence("online", 20).catch(() => null);
+      await forcePresence(user.id, "online", 20).catch(() => null);
     } else {
-      const presence = await getPresence();
+      const presence = await getPresence(user.id);
       if (presence.status === "offline") {
         return Response.json(
           {
@@ -231,7 +240,7 @@ export async function POST(req: Request) {
       }
       // Lagi ngobrol: tahan status online sebentar supaya tidak
       // putus di tengah percakapan gara ganti blok jadwal.
-      await forcePresence("online", 15).catch(() => null);
+      await forcePresence(user.id, "online", 15).catch(() => null);
     }
 
     // Pada retry, trigger pause tidak diterapkan ulang: pesan aslinya
@@ -247,7 +256,7 @@ export async function POST(req: Request) {
 
     if (resumeWords.some((w) => lower.includes(w))) {
       await pool.query(
-        `update relationship_state set proactive_paused_until = null where id = 'default'`
+        `update relationship_state set proactive_paused_until = null where user_id = $1 and persona_id = $2`, [user.id, character.id]
       );
     } else {
       const matched = pauseTriggers.find((t) => t.words.some((w) => lower.includes(w)));
@@ -255,8 +264,8 @@ export async function POST(req: Request) {
         await pool.query(
           `update relationship_state
            set proactive_paused_until = now() + ($1 || ' hours')::interval
-           where id = 'default'`,
-          [matched.hours]
+           where user_id = $2 and persona_id = $3`,
+          [matched.hours, user.id, character.id]
         );
       }
     }
@@ -316,20 +325,20 @@ export async function POST(req: Request) {
 
     const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, mcContext, medianContext] =
       await Promise.all([
-      getRelationshipState(),
-      getUserMemoryContext(),
-      getSessionSummary(sessionId),
-        getWorldState(character.id),
-        getPersonaMemoryContext(character.id),
-        getTranscriptContext(character.id, cleanMessage),
+      getRelationshipState(user.id, character.id),
+      getUserMemoryContext(user.id),
+      getSessionSummary(user.id, sessionId),
+        getWorldState(user.id, character.id),
+        getPersonaMemoryContext(user.id, character.id),
+        getTranscriptContext(user.id, character.id, cleanMessage),
         getMcContextFromCookies(),
-        getPersonalityMedianContext(character.id),
+        getPersonalityMedianContext(user.id, character.id),
       ]);
     // Pesan user barusan sudah tersimpan di atas, jadi penilaian pola
     // muncul kesiangan bisa melihatnya sebagai kemunculan hari ini,
     // dan hitungan pesan sejak tengah malam untuk pamit tidur
     // termasuk pesan ini.
-    const timeContext = await buildTimeContext(lastUserMessageCreatedAt, {
+    const timeContext = await buildTimeContext(user.id, lastUserMessageCreatedAt, {
       includeLateAppearance: true,
       includeGoodnight: true,
     });
@@ -362,11 +371,11 @@ export async function POST(req: Request) {
       const reply = await replyDone;
       if (!reply.trim()) return;
       await Promise.allSettled([
-        extractAndSaveUserMemories({
+        extractAndSaveUserMemories(user.id, {
           userText: cleanMessage,
           assistantReply: reply,
         }),
-        maybeUpdateSessionSummary(sessionId),
+        maybeUpdateSessionSummary(user.id, sessionId),
       ]);
     });
 
@@ -390,11 +399,11 @@ export async function POST(req: Request) {
     const extracted = extractLocationMarker(fullReply);
     fullReply = extracted.text || fullReply;
     if (extracted.location) {
-      await setWorldLocation(extracted.location, "chat", character.id).catch(
+      await setWorldLocation(user.id, extracted.location, "chat", character.id).catch(
         () => null
       );
     } else if (world.known) {
-      await touchWorldState(character.id);
+      await touchWorldState(user.id, character.id);
     }
 
     const readable = deliverReplyStream({
@@ -403,7 +412,7 @@ export async function POST(req: Request) {
       personaId: character.id,
       userText: cleanMessage,
       onDelivered: async (joinedReply) => {
-        await updateRelationshipAfterTurn({
+        await updateRelationshipAfterTurn(user.id, character.id, {
           userText: cleanMessage,
           hasImage: Boolean(parsedImage),
           lastInteractionAt: relState.lastInteractionAt,

@@ -27,6 +27,8 @@ import {
   setWorldLocation,
   touchWorldState,
 } from "@/lib/world";
+import { getCurrentUser } from "@/lib/current-user";
+
 
 const STORY_INSTRUCTION = `
 [Story Mode Another Universe]
@@ -87,12 +89,12 @@ interface OmniHead {
   lastResponseId: string | null;
 }
 
-async function loadOmniHead(sessionId: string): Promise<OmniHead> {
+async function loadOmniHead(userId: string, sessionId: string): Promise<OmniHead> {
   await ensureOmniColumns();
   const res = await pool.query(
     `select omni_activation_reply, omni_context_format, omni_last_response_id
-     from sessions where id = $1`,
-    [sessionId]
+     from sessions where id = $1 and user_id = $2`,
+    [sessionId, userId]
   );
   return {
     activationReply: res.rows[0]?.omni_activation_reply ?? null,
@@ -102,6 +104,7 @@ async function loadOmniHead(sessionId: string): Promise<OmniHead> {
 }
 
 async function saveOmniHead(
+  userId: string,
   sessionId: string,
   activationReply: string,
   contextFormat: string,
@@ -155,11 +158,11 @@ async function activateOmniDirector(): Promise<{
   }
 }
 
-async function saveLastResponseId(sessionId: string, responseId: string) {
+async function saveLastResponseId(userId: string, sessionId: string, responseId: string) {
   await ensureOmniColumns();
   await pool.query(
-    `update sessions set omni_last_response_id = $2 where id = $1`,
-    [sessionId, responseId]
+    `update sessions set omni_last_response_id = $2 where id = $1 and user_id = $3`,
+    [sessionId, responseId, userId]
   );
 }
 
@@ -188,8 +191,8 @@ function normalizeLocation(location: string | null | undefined) {
 }
 
 /** Sesi story terakhir yang punya isi, atau null. */
-async function latestStorySession(character: AiCharacter) {
-  const sessionId = await getMostActiveSessionId("story", character.id);
+async function latestStorySession(userId: string, character: AiCharacter) {
+  const sessionId = await getMostActiveSessionId(userId, "story", character.id);
   if (!sessionId) return null;
   const [messages, meta] = await Promise.all([
     loadSessionMessages(sessionId),
@@ -198,9 +201,9 @@ async function latestStorySession(character: AiCharacter) {
               coalesce(max(m.created_at), s.created_at) as updated_at
        from sessions s
        left join messages m on m.session_id = s.id
-       where s.id = $1
+       where s.id = $1 and s.user_id = $2
        group by s.id`,
-      [sessionId]
+      [sessionId, userId]
     ),
   ]);
   return {
@@ -241,12 +244,12 @@ function hasMovedFromLatestSession(
 }
 
 /** Sesi story tertentu milik persona ini, untuk membuka arsip. */
-async function storySessionById(character: AiCharacter, sessionId: string) {
+async function storySessionById(userId: string, character: AiCharacter, sessionId: string) {
   const res = await pool.query(
     `select id from sessions
-     where id = $1 and coalesce(mode, 'chat') = 'story'
+     where id = $1 and user_id = $3 and coalesce(mode, 'chat') = 'story'
        and coalesce(persona_id, 'laura') = $2`,
-    [sessionId, character.id]
+    [sessionId, character.id, userId]
   );
   if (res.rows.length === 0) return null;
   return { sessionId, messages: await loadSessionMessages(sessionId) };
@@ -254,21 +257,28 @@ async function storySessionById(character: AiCharacter, sessionId: string) {
 
 export async function GET(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const slug = new URL(req.url).searchParams.get("persona") || "laura";
-    const character = await getCharacter(slug);
+    const character = await getCharacter(user.id, slug);
     if (!character) {
       return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
     }
-    await maybeDailyCompact(character.id);
+    await maybeDailyCompact(user.id, character.id);
     const wanted = new URL(req.url).searchParams.get("sessionId");
     const [latest, world] = await Promise.all([
-      latestStorySession(character),
-      getWorldState(character.id),
+      latestStorySession(user.id, character),
+      getWorldState(user.id, character.id),
     ]);
     const viewed = wanted
-      ? await storySessionById(character, wanted)
+      ? await storySessionById(user.id, character, wanted)
       : latest;
+    if (wanted && !viewed) {
+      return NextResponse.json({ error: "Sesi story tidak ditemukan." }, { status: 404 });
+    }
     const archive = await listStoryArchive(
+      user.id,
       character.id,
       latest?.sessionId ?? null
     );
@@ -293,14 +303,18 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const user = await getCurrentUser();
+    if (!user) return NextResponse.json({ error: "Belum login." }, { status: 401 });
+    
     const body = await req.json().catch(() => null);
     const character = await getCharacter(
+      user.id,
       typeof body?.persona === "string" && body.persona ? body.persona : "laura"
     );
     if (!character) {
       return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
     }
-    await maybeDailyCompact(character.id);
+    await maybeDailyCompact(user.id, character.id);
     const message = typeof body?.message === "string" ? body.message.trim() : "";
     const start = body?.start === true;
     if (!start && !message) {
@@ -324,8 +338,8 @@ export async function POST(req: Request) {
       typeof body?.sessionId === "string" && body.sessionId
         ? body.sessionId
         : null;
-    let world = await getWorldState(character.id);
-    const latest = await latestStorySession(character);
+    let world = await getWorldState(user.id, character.id);
+    const latest = await latestStorySession(user.id, character);
     const moved = hasMovedFromLatestSession(world, latest);
 
     // Karakter sudah berpindah, entah karena lokasi kedaluwarsa atau
@@ -334,6 +348,7 @@ export async function POST(req: Request) {
     // melanjutkan sesi lama atau membuat sesi baru.
     if (start && moved && !choice) {
       const archive = await listStoryArchive(
+        user.id,
         character.id,
         latest?.sessionId ?? null
       );
@@ -352,7 +367,7 @@ export async function POST(req: Request) {
 
     // Melanjutkan: buka sesi lama apa adanya, tanpa pembuka baru.
     if (start && choice === "continue" && latest) {
-      const archive = await listStoryArchive(character.id, latest.sessionId);
+      const archive = await listStoryArchive(user.id, character.id, latest.sessionId);
       return NextResponse.json({
         sessionId: latest.sessionId,
         activeSessionId: latest.sessionId,
@@ -374,6 +389,7 @@ export async function POST(req: Request) {
     let messages: Awaited<ReturnType<typeof loadSessionMessages>>;
     if (isNewSession && start) {
       sessionId = await createSession(
+        user.id,
         `Story ${character.fullName}`,
         "story",
         character.id
@@ -388,7 +404,7 @@ export async function POST(req: Request) {
         world = { ...world, known: false, location: null };
       }
     } else if (requestedSessionId) {
-      const target = await storySessionById(character, requestedSessionId);
+      const target = await storySessionById(user.id, character, requestedSessionId);
       if (!target) {
         return NextResponse.json(
           { error: "Sesi story tidak ditemukan." },
@@ -402,6 +418,7 @@ export async function POST(req: Request) {
       messages = latest.messages;
     } else {
       sessionId = await createSession(
+        user.id,
         `Story ${character.fullName}`,
         "story",
         character.id
@@ -412,7 +429,7 @@ export async function POST(req: Request) {
     // Story yang masih segar dan sudah ada isinya: membuka halaman
     // lagi tidak membuat narasi pembuka baru.
     if (start && messages.length > 0 && world.known) {
-      const archive = await listStoryArchive(character.id, sessionId);
+      const archive = await listStoryArchive(user.id, character.id, sessionId);
       return NextResponse.json({
         sessionId,
         activeSessionId: sessionId,
@@ -429,7 +446,7 @@ export async function POST(req: Request) {
     // disimpan, supaya kegagalan aktivasi bisa dicoba ulang bersih.
     // Sesi lama yang dilanjutkan dari arsip tidak aktivasi ulang.
     const isFreshConversation = messages.length === 0;
-    const omniHead = await loadOmniHead(sessionId);
+    const omniHead = await loadOmniHead(user.id, sessionId);
     let activationReply = omniHead.activationReply;
     let activationResponseId: string | null = omniHead.lastResponseId;
     if (isFreshConversation && !activationReply) {
@@ -461,8 +478,8 @@ export async function POST(req: Request) {
     ];
 
     const [relState, timeContext] = await Promise.all([
-      getRelationshipState(),
-      buildTimeContext(null),
+      getRelationshipState(user.id, character.id),
+      buildTimeContext(user.id, null),
     ]);
 
     let contents: Array<{ role: string; parts: Array<{ text: string }> }>;
@@ -477,15 +494,15 @@ export async function POST(req: Request) {
       // karakter dan cerita, outputnya narasi pembuka narrator.
       const [userContext, memoryContext, transcriptContext, mcContext, previousStorySummary, medianContext] =
         await Promise.all([
-          getUserMemoryContext(),
-          getPersonaMemoryContext(character.id),
-          getTranscriptContext(character.id, message),
+          getUserMemoryContext(user.id),
+          getPersonaMemoryContext(user.id, character.id),
+          getTranscriptContext(user.id, character.id, message),
           getMcContextFromCookies(),
           // Sesi baru tetap membawa ingatan sesi story sebelumnya,
           // supaya Omni Director tahu memori tanpa melanjutkan
           // adegan lama.
-          getPreviousStorySummary(character.id, sessionId),
-          getPersonalityMedianContext(character.id),
+          getPreviousStorySummary(user.id, character.id, sessionId),
+          getPersonalityMedianContext(user.id, character.id),
         ]);
       const contextFormat = [
         "[Format Konteks Story Mode]",
@@ -512,6 +529,7 @@ export async function POST(req: Request) {
       // Simpan kepala internal sebelum request pembuka, supaya
       // percobaan ulang tidak aktivasi lagi.
       await saveOmniHead(
+        user.id,
         sessionId,
         activationReply ?? "",
         contextFormat,
@@ -594,7 +612,7 @@ export async function POST(req: Request) {
           },
         });
     if (persistentResponseId) {
-      await saveLastResponseId(sessionId, persistentResponseId).catch(
+      await saveLastResponseId(user.id, sessionId, persistentResponseId).catch(
         () => null
       );
     }
@@ -619,24 +637,26 @@ export async function POST(req: Request) {
     );
 
     if (location) {
-      world = await setWorldLocation(location, "story", character.id, summary);
+      world = await setWorldLocation(user.id, location, "story", character.id, summary);
       await pool
-        .query(`update sessions set story_location = $2 where id = $1`, [
+        .query(`update sessions set story_location = $2 where id = $1 and user_id = $3`, [
           sessionId,
           location,
+          user.id,
         ])
         .catch(() => null);
     } else if (world.known) {
-      await touchWorldState(character.id, summary);
-      world = await getWorldState(character.id);
+      await touchWorldState(user.id, character.id, summary);
+      world = await getWorldState(user.id, character.id);
       // Model kadang tidak mengirim penanda lokasi. Sesi ini tetap
       // dicatat berada di lokasi dunia yang berlaku, supaya
       // perbandingan lokasi pada kunjungan berikutnya akurat.
       if (world.location) {
         await pool
-          .query(`update sessions set story_location = $2 where id = $1`, [
+          .query(`update sessions set story_location = $2 where id = $1 and user_id = $3`, [
             sessionId,
             world.location,
+            user.id,
           ])
           .catch(() => null);
       }
@@ -645,11 +665,11 @@ export async function POST(req: Request) {
     // Satu event story selesai: user beraksi dan persona membalas.
     // Chat karakter baru terbuka mulai sekarang.
     if (message && !character.chatUnlocked) {
-      await unlockCharacterChat(character.id).catch(() => null);
+      await unlockCharacterChat(user.id, character.id).catch(() => null);
       character.chatUnlocked = true;
     }
-    await forcePresence("online", 20).catch(() => null);
-    await updateRelationshipAfterTurn({
+    await forcePresence(user.id, "online", 20).catch(() => null);
+    await updateRelationshipAfterTurn(user.id, character.id, {
       userText: message || "[Masuk Story Mode]",
       hasImage: false,
       lastInteractionAt: relState.lastInteractionAt,
@@ -657,7 +677,7 @@ export async function POST(req: Request) {
       mood: relState.mood,
     }).catch(() => null);
 
-    const archive = await listStoryArchive(character.id, sessionId);
+    const archive = await listStoryArchive(user.id, character.id, sessionId);
     return NextResponse.json({
       sessionId,
       activeSessionId: sessionId,

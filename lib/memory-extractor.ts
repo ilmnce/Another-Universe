@@ -6,7 +6,7 @@ import {
   shouldExtractMemory,
 } from "@/lib/memory-policy";
 
-export async function extractAndSaveUserMemories(params: {
+export async function extractAndSaveUserMemories(userId: string, params: {
   userText: string;
   assistantReply: string;
 }): Promise<void> {
@@ -43,11 +43,11 @@ Laura: ${params.assistantReply.slice(0, 500)}`;
 
     for (const { category, key, content } of memories) {
       await pool.query(
-        `insert into user_memories (category, key, content, updated_at)
-         values ($1, $2, $3, now())
-         on conflict (category, key)
+        `insert into user_memories (category, key, content, updated_at, user_id)
+         values ($1, $2, $3, now(), $4)
+         on conflict (user_id, category, key)
          do update set content = excluded.content, updated_at = now()`,
-        [category, key, content]
+        [category, key, content, userId]
       );
     }
   } catch (err) {

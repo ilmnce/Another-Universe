@@ -60,6 +60,7 @@ export function ensureWorldTables(): Promise<void> {
 }
 
 export async function getWorldState(
+  userId: string,
   personaId = "laura",
   now: Date = new Date()
 ): Promise<WorldState> {
@@ -78,8 +79,8 @@ export async function getWorldState(
     await ensureWorldTables();
     const res = await pool.query(
       `select location, source, since, expires_at, last_story_summary
-       from persona_world_state where persona_id = $1 limit 1`,
-      [personaId]
+       from persona_world_state where persona_id = $1 and user_id = $2 limit 1`,
+      [personaId, userId]
     );
     const row = res.rows[0];
     if (!row) return empty;
@@ -106,19 +107,20 @@ export async function getWorldState(
 }
 
 export async function setWorldLocation(
+  userId: string,
   location: string,
   source: WorldSource,
   personaId = "laura",
   storySummary?: string | null
 ): Promise<WorldState> {
   const clean = location.trim().replace(/\s+/g, " ").slice(0, 80);
-  if (!clean) return getWorldState(personaId);
+  if (!clean) return getWorldState(userId, personaId);
   await ensureWorldTables();
   await pool.query(
     `insert into persona_world_state
-       (persona_id, location, source, since, expires_at, last_story_summary, updated_at)
-     values ($1, $2, $3, now(), now() + ($4 || ' minutes')::interval, $5, now())
-     on conflict (persona_id) do update set
+       (persona_id, location, source, since, expires_at, last_story_summary, updated_at, user_id)
+     values ($1, $2, $3, now(), now() + ($4 || ' minutes')::interval, $5, now(), $6)
+     on conflict (user_id, persona_id) do update set
        location = excluded.location,
        source = excluded.source,
        since = case
@@ -129,13 +131,14 @@ export async function setWorldLocation(
        expires_at = excluded.expires_at,
        last_story_summary = coalesce(excluded.last_story_summary, persona_world_state.last_story_summary),
        updated_at = now()`,
-    [personaId, clean, source, String(WORLD_TTL_MINUTES), storySummary ?? null]
+    [personaId, clean, source, String(WORLD_TTL_MINUTES), storySummary ?? null, userId]
   );
-  return getWorldState(personaId);
+  return getWorldState(userId, personaId);
 }
 
 /** Interaksi baru memperpanjang masa berlaku lokasi yang diketahui. */
 export async function touchWorldState(
+  userId: string,
   personaId = "laura",
   storySummary?: string | null
 ): Promise<void> {
@@ -146,8 +149,8 @@ export async function touchWorldState(
        set expires_at = now() + ($2 || ' minutes')::interval,
            last_story_summary = coalesce($3, last_story_summary),
            updated_at = now()
-       where persona_id = $1 and location is not null and expires_at > now()`,
-      [personaId, String(WORLD_TTL_MINUTES), storySummary ?? null]
+       where persona_id = $1 and user_id = $4 and location is not null and expires_at > now()`,
+      [personaId, String(WORLD_TTL_MINUTES), storySummary ?? null, userId]
     );
   } catch (err) {
     console.error("Touch world state gagal:", err);

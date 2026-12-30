@@ -34,7 +34,7 @@ type StoredSubscription = {
  * yang sudah mati (404/410 dari push service) dibersihkan.
  * Kegagalan push tidak boleh menjatuhkan pengirimnya (cron proaktif).
  */
-export async function sendPushToAll(payload: {
+export async function sendPushToAll(userId: string, payload: {
   title: string;
   body: string;
   url?: string;
@@ -44,7 +44,7 @@ export async function sendPushToAll(payload: {
   let rows: StoredSubscription[] = [];
   try {
     const res = await pool.query(
-      "select endpoint, p256dh, auth from push_subscriptions"
+      "select endpoint, p256dh, auth from push_subscriptions where user_id = $1", [userId]
     );
     rows = res.rows;
   } catch (err) {
