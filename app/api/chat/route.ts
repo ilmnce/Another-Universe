@@ -11,6 +11,7 @@ import { getPersonaMemoryContext,
   getTranscriptContext, maybeDailyCompact } from "@/lib/compact";
 import { buildTimeContext, getUserMemoryContext } from "@/lib/context";
 import { getMcContextFromCookies } from "@/lib/user-profile";
+import { getPersonalityMedianContext } from "@/lib/personality-median";
 import { extractAndSaveUserMemories } from "@/lib/memory-extractor";
 import { downloadStorageImage } from "@/lib/storage";
 import { maybeAutoTitleSession } from "@/lib/sessions";
@@ -313,7 +314,7 @@ export async function POST(req: Request) {
       }
     );
 
-    const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, mcContext] =
+    const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, mcContext, medianContext] =
       await Promise.all([
       getRelationshipState(),
       getUserMemoryContext(),
@@ -322,6 +323,7 @@ export async function POST(req: Request) {
         getPersonaMemoryContext(character.id),
         getTranscriptContext(character.id, cleanMessage),
         getMcContextFromCookies(),
+        getPersonalityMedianContext(character.id),
       ]);
     // Pesan user barusan sudah tersimpan di atas, jadi penilaian pola
     // muncul kesiangan bisa melihatnya sebagai kemunculan hari ini,
@@ -333,7 +335,7 @@ export async function POST(req: Request) {
     });
     const relationshipContext = buildRelationshipContext(relState);
     const summaryContext = buildSummaryContext(sessionSummary);
-    const systemInstruction = `${buildCharacterPrompt(character)}${character.id === "laura" ? userContext : ""}${mcContext}${memoryContext}${transcriptContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}\n${buildChatWorldContext(world)}\n${buildTypingInstruction(getTypingPersonality(character.id))}`;
+    const systemInstruction = `${buildCharacterPrompt(character)}${character.id === "laura" ? userContext : ""}${mcContext}${memoryContext}${transcriptContext}${medianContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}\n${buildChatWorldContext(world)}\n${buildTypingInstruction(getTypingPersonality(character.id))}`;
 
     const stream = await ai.models.generateContentStream({
       model: LLM_MODEL,

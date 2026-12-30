@@ -20,6 +20,10 @@ export interface WorldState {
   expiresAt: string | null;
   lastStorySummary: string | null;
   known: boolean;
+  /** Lokasi terakhir yang sudah kedaluwarsa, untuk prompt berpindah. */
+  previousLocation: string | null;
+  /** True kalau pernah ada lokasi dan masa berlakunya sudah lewat. */
+  expired: boolean;
 }
 
 let ensured: Promise<void> | null = null;
@@ -44,6 +48,9 @@ export function ensureWorldTables(): Promise<void> {
       await pool.query(
         `alter table sessions add column if not exists persona_id text not null default 'laura'`
       );
+      await pool.query(
+        `alter table sessions add column if not exists story_location text`
+      );
     })().catch((err) => {
       ensured = null;
       throw err;
@@ -64,6 +71,8 @@ export async function getWorldState(
     expiresAt: null,
     lastStorySummary: null,
     known: false,
+    previousLocation: null,
+    expired: false,
   };
   try {
     await ensureWorldTables();
@@ -86,6 +95,9 @@ export async function getWorldState(
       expiresAt: known && expiresAt ? expiresAt.toISOString() : null,
       lastStorySummary: row.last_story_summary ?? null,
       known,
+      previousLocation:
+        !known && row.location ? String(row.location) : null,
+      expired: Boolean(row.location && !known),
     };
   } catch (err) {
     console.error("World state gagal dimuat:", err);

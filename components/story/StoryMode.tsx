@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, MapPin, SendHorizonal } from "lucide-react";
+import { ArrowLeft, BookOpen, FolderOpen, MapPin, SendHorizonal, X } from "lucide-react";
 
 interface StoryMessage {
   id?: string;
@@ -16,6 +16,23 @@ interface World {
   known: boolean;
   source: "story" | "chat" | null;
   expiresAt: string | null;
+  previousLocation?: string | null;
+  expired?: boolean;
+}
+
+interface ArchiveSession {
+  id: string;
+  location: string | null;
+  createdAt: string;
+  preview: string | null;
+  messageCount: number;
+  isActive: boolean;
+}
+
+interface ArchiveDay {
+  dateKey: string;
+  label: string;
+  sessions: ArchiveSession[];
 }
 
 export function StoryMode({
@@ -31,6 +48,11 @@ export function StoryMode({
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [archive, setArchive] = useState<ArchiveDay[]>([]);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [needsChoice, setNeedsChoice] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const startedRef = useRef(false);
 
@@ -46,6 +68,9 @@ export function StoryMode({
         });
         const data = await res.json().catch(() => null);
         if (!res.ok || !data) throw new Error("gagal");
+        if (data.sessionId) setSessionId(data.sessionId);
+        if (Array.isArray(data.archive)) setArchive(data.archive);
+        if (data.needsChoice) setNeedsChoice(true);
         if (Array.isArray(data.messages)) {
           setMessages(data.messages);
         } else if (data.reply) {
@@ -82,16 +107,68 @@ export function StoryMode({
       const res = await fetch("/api/story", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, persona: personaSlug }),
+        body: JSON.stringify({ message: text, persona: personaSlug, sessionId }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.reply) throw new Error("gagal");
       setMessages((prev) => [...prev, data.reply]);
+      if (data.sessionId) setSessionId(data.sessionId);
+      if (Array.isArray(data.archive)) setArchive(data.archive);
       if (data.world) setWorld(data.world);
     } catch {
       setError("Narasi gagal diambil. Coba kirim lagi.");
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleChoice(choice: "new" | "continue") {
+    if (choosing) return;
+    setChoosing(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/story", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start: true, choice, persona: personaSlug }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error("gagal");
+      if (data.sessionId) setSessionId(data.sessionId);
+      if (Array.isArray(data.archive)) setArchive(data.archive);
+      if (data.world) setWorld(data.world);
+      if (Array.isArray(data.messages) && data.messages.length > 0) {
+        setMessages(data.messages);
+      } else if (data.reply) {
+        setMessages([data.reply]);
+      }
+      setNeedsChoice(false);
+    } catch {
+      setError("Story Mode gagal dimulai. Coba lagi.");
+    } finally {
+      setChoosing(false);
+    }
+  }
+
+  async function openArchiveSession(id: string) {
+    setArchiveOpen(false);
+    setNeedsChoice(false);
+    setLoading(true);
+    try {
+      const res = await fetch(
+        `/api/story?persona=${personaSlug}&sessionId=${id}`,
+        { cache: "no-store" }
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) throw new Error("gagal");
+      setSessionId(data.sessionId);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
+      if (Array.isArray(data.archive)) setArchive(data.archive);
+      if (data.world) setWorld(data.world);
+    } catch {
+      setError("Arsip sesi gagal dibuka.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -130,6 +207,14 @@ export function StoryMode({
             </p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setArchiveOpen(true)}
+          aria-label="Buka arsip sesi story"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-zinc-300 transition hover:bg-white/10 hover:text-white"
+        >
+          <FolderOpen className="h-4.5 w-4.5" />
+        </button>
         <nav
           aria-label="Mode Laura"
           className="flex shrink-0 items-center rounded-full border border-white/15 bg-white/[0.04] p-0.5 backdrop-blur-md"
@@ -190,6 +275,150 @@ export function StoryMode({
           <div ref={bottomRef} />
         </div>
       </div>
+
+      {archiveOpen ? (
+        <div className="absolute inset-0 z-40 flex bg-black/70 backdrop-blur-sm">
+          <aside
+            aria-label="Arsip sesi Story Mode"
+            className="au-enter flex h-full w-[min(88vw,22rem)] flex-col border-r border-white/15 bg-zinc-950/95 shadow-[24px_0_48px_rgba(0,0,0,0.5)]"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+              <div>
+                <p className="au-mono-label text-[10px] text-zinc-500">
+                  Arsip Story Mode
+                </p>
+                <h2 className="text-sm font-bold text-zinc-50">
+                  Sesi bersama {personaName}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setArchiveOpen(false)}
+                aria-label="Tutup arsip"
+                className="flex h-9 w-9 items-center justify-center rounded-full text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+              {archive.map((day) => (
+                <section key={day.dateKey} className="mb-4">
+                  <h3 className="au-mono-label flex items-center gap-1.5 px-1 text-[10px] text-zinc-400">
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    {day.label}
+                    <span className="text-zinc-600">{day.dateKey}</span>
+                  </h3>
+                  {day.sessions.length === 0 ? (
+                    <p className="mt-1.5 rounded-[10px] border border-dashed border-white/10 px-3 py-2.5 text-xs text-zinc-600">
+                      Tidak ada sesi story hari ini.
+                    </p>
+                  ) : (
+                    <div className="mt-1.5 flex flex-col gap-1.5">
+                      {day.sessions.map((session) => (
+                        <button
+                          key={session.id}
+                          type="button"
+                          onClick={() => openArchiveSession(session.id)}
+                          className={`rounded-[10px] border px-3 py-2.5 text-left transition ${
+                            session.id === sessionId
+                              ? "border-white/60 bg-white/10"
+                              : "border-white/10 bg-white/[0.03] hover:border-white/30 hover:bg-white/[0.06]"
+                          }`}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[13px] font-semibold text-zinc-50">
+                              {session.location ?? "Story Mode"}
+                            </span>
+                            {session.isActive ? (
+                              <span className="shrink-0 rounded-full bg-zinc-50 px-2 py-0.5 text-[10px] font-bold text-zinc-950">
+                                Aktif
+                              </span>
+                            ) : session.id === sessionId ? (
+                              <span className="shrink-0 rounded-full border border-white/30 px-2 py-0.5 text-[10px] font-semibold text-zinc-200">
+                                Dibuka
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-zinc-500">
+                            {new Intl.DateTimeFormat("id-ID", {
+                              timeZone: "Asia/Jakarta",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            }).format(new Date(session.createdAt))}{" "}
+                            WIB · {session.messageCount} pesan
+                          </span>
+                          {session.preview ? (
+                            <span className="mt-1 line-clamp-2 block text-xs leading-5 text-zinc-400">
+                              {session.preview}
+                            </span>
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ))}
+            </div>
+          </aside>
+          <button
+            type="button"
+            aria-label="Tutup arsip"
+            className="flex-1"
+            onClick={() => setArchiveOpen(false)}
+          />
+        </div>
+      ) : null}
+
+      {needsChoice ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Karakter sudah berpindah"
+          className="absolute inset-0 z-50 flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm"
+        >
+          <div className="au-glass au-depth au-enter w-[min(92vw,24rem)] px-6 py-6 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-white/5 text-zinc-100">
+              <MapPin className="h-6 w-6" />
+            </span>
+            <h2 className="mt-4 text-lg font-bold text-zinc-50">
+              {personaName} sudah berpindah
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+              {personaName} sudah berpindah dari sebelumnya
+              {world?.previousLocation
+                ? `, terakhir kalian bertemu di ${world.previousLocation}`
+                : ""}
+              . Mau melanjutkan sesi lama, atau buat sesi baru di tempat
+              dia sekarang?
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                disabled={choosing}
+                onClick={() => handleChoice("new")}
+                className="au-btn-3d w-full rounded-[10px] bg-zinc-50 px-4 py-3 text-sm font-bold text-zinc-950 disabled:opacity-50"
+              >
+                {choosing ? "Memasuki dunia..." : "Buat baru"}
+              </button>
+              <button
+                type="button"
+                disabled={choosing}
+                onClick={() => handleChoice("continue")}
+                className="w-full rounded-[10px] border border-white/10 bg-zinc-800/60 px-4 py-3 text-sm font-semibold text-zinc-400 transition hover:text-zinc-200 disabled:opacity-50"
+              >
+                Lanjutkan sesi lama
+              </button>
+              <Link
+                href="/"
+                className="py-1 text-sm font-medium text-zinc-500 transition hover:text-zinc-300"
+              >
+                Batal
+              </Link>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <form
         onSubmit={handleSubmit}
