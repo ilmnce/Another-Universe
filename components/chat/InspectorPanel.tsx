@@ -76,7 +76,7 @@ export function InspectorPanel({
     try {
       await fetchInspector();
     } catch {
-      // Abaikan jika endpoint opsional belum tersedia
+      // Panel tetap tampil dengan data terakhir bila muat ulang gagal.
     } finally {
       setLoading(false);
     }
@@ -88,7 +88,7 @@ export function InspectorPanel({
       try {
         if (active) await fetchInspector();
       } catch {
-        // Abaikan jika endpoint opsional belum tersedia
+        // Panel tetap tampil dengan data terakhir bila muat ulang gagal.
       }
     })();
     return () => {
@@ -153,7 +153,7 @@ export function InspectorPanel({
 
         <section className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-3.5">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="font-medium text-zinc-200">User Memories</h2>
+            <h2 className="font-medium text-zinc-200">Memori</h2>
             {memories.length > 0 && (
       <span className="text-[10px] text-zinc-500">
         {memories.length} item
@@ -172,8 +172,8 @@ export function InspectorPanel({
       </div>
     ) : memories.length === 0 ? (
       <p className="leading-relaxed text-zinc-400">
-        Belum ada memori yang tampil (pastikan route{" "}
-        <code className="text-zinc-300">/api/memories</code> sudah ada).
+        Belum ada memori tersimpan. Memori akan muncul di sini setelah
+        obrolan menghasilkan fakta atau ringkasan harian.
       </p>
     ) : (
       <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
