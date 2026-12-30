@@ -1,4 +1,4 @@
-import { ai, GEMINI_MODEL } from "@/lib/ai";
+import { ai, LLM_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
 import { shouldUpdateSummary } from "@/lib/summary-policy";
 
@@ -109,7 +109,7 @@ export async function maybeUpdateSessionSummary(sessionId: string): Promise<void
       : `Ringkas poin-poin penting dari percakapan ini dalam maksimal 4 kalimat pendek (topik yang dibahas, suasana obrolan, rencana/janji yang muncul). Jangan bertele-tele, jangan mengarang di luar isi transkrip.\n\n${transcript}`;
 
     const res = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+      model: LLM_MODEL,
       contents: prompt,
       config: { temperature: 0.2 },
     });

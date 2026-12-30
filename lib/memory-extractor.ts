@@ -1,4 +1,4 @@
-import { ai, GEMINI_MODEL } from "@/lib/ai";
+import { ai, LLM_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
 import {
   INTERNAL_JOKE_CATEGORY,
@@ -24,7 +24,7 @@ User: ${trimmed}
 Laura: ${params.assistantReply.slice(0, 500)}`;
 
     const res = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+      model: LLM_MODEL,
       contents: prompt,
       config: {
         temperature: 0.2,

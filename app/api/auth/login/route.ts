@@ -1,73 +1,64 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { getClientIp, loginRateLimiter } from "@/lib/rate-limit";
+import {
+  SESSION_COOKIE,
+  createSessionToken,
+  sessionCookieOptions,
+  signIn,
+} from "@/lib/auth";
+import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
 
-const COOKIE_NAME = "laura_auth";
-
-function signToken(payload: string, secret: string): string {
-  return crypto.createHmac("sha256", secret).update(payload).digest("hex");
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
+const loginLimiter = createRateLimiter({
+  maxFailures: 8,
+  windowMs: 15 * 60 * 1000,
+});
 
 export async function POST(req: Request) {
+  let body: { username?: unknown; password?: unknown };
   try {
-    const { pin } = await req.json();
-    const expectedPin = process.env.APP_ACCESS_KEY;
-    const secret = process.env.AUTH_COOKIE_SECRET;
-
-    if (!expectedPin || !secret) {
-      return NextResponse.json(
-        { error: "Konfigurasi auth di server belum lengkap." },
-        { status: 500 }
-      );
-    }
-
-    // Rate limit per IP: PIN pendek gampang di-brute-force kalau
-    // percobaan salah tidak dibatasi.
-    const clientIp = getClientIp(req);
-    const decision = loginRateLimiter.check(clientIp);
-    if (!decision.allowed) {
-      return NextResponse.json(
-        { error: "Terlalu banyak percobaan login. Coba lagi nanti." },
-        {
-          status: 429,
-          headers: { "Retry-After": String(decision.retryAfterSeconds) },
-        }
-      );
-    }
-
-    if (
-      typeof pin !== "string" ||
-      pin.length > 128 ||
-      !safeEqual(pin.trim(), expectedPin)
-    ) {
-      loginRateLimiter.recordFailure(clientIp);
-      return NextResponse.json({ error: "PIN salah." }, { status: 401 });
-    }
-    loginRateLimiter.reset(clientIp);
-
-    const exp = Date.now() + 1000 * 60 * 60 * 24 * 14; // 14 hari
-    const payload = `v1.${exp}`;
-    const sig = signToken(payload, secret);
-    const token = `${payload}.${sig}`;
-
-    const res = NextResponse.json({ ok: true });
-    res.cookies.set(COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 14,
-    });
-
-    return res;
+    body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Request tidak valid." }, { status: 400 });
+    return NextResponse.json({ error: "Permintaan tidak valid." }, { status: 400 });
+  }
+  const username = typeof body.username === "string" ? body.username.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!username || !password) {
+    return NextResponse.json(
+      { error: "Username dan password wajib diisi." },
+      { status: 400 }
+    );
+  }
+
+  const key = `login:${getClientIp(req)}:${username.toLowerCase()}`;
+  const decision = loginLimiter.check(key);
+  if (!decision.allowed) {
+    return NextResponse.json(
+      { error: `Terlalu banyak percobaan masuk. Coba lagi dalam ${decision.retryAfterSeconds} detik.` },
+      { status: 429 }
+    );
+  }
+
+  try {
+    const user = await signIn(username, password);
+    if (!user) {
+      loginLimiter.recordFailure(key);
+      return NextResponse.json(
+        { error: "Username atau password salah." },
+        { status: 401 }
+      );
+    }
+    loginLimiter.reset(key);
+    const response = NextResponse.json({ ok: true, username: user.username });
+    response.cookies.set(
+      SESSION_COOKIE,
+      createSessionToken(user),
+      sessionCookieOptions()
+    );
+    return response;
+  } catch (err) {
+    console.error("Sign in gagal:", err);
+    return NextResponse.json(
+      { error: "Server lagi bermasalah. Coba lagi sebentar." },
+      { status: 500 }
+    );
   }
 }

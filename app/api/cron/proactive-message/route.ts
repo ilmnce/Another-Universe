@@ -1,4 +1,4 @@
-import { ai, GEMINI_MODEL } from "@/lib/ai";
+import { ai, LLM_MODEL } from "@/lib/ai";
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
 import {
@@ -188,7 +188,7 @@ export async function GET(req: Request) {
       ].join("\n");
 
       const aiRes = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: LLM_MODEL,
         contents: prompt,
         config: {
           systemInstruction,

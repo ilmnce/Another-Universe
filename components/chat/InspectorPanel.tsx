@@ -135,7 +135,7 @@ export function InspectorPanel({
           {stateData ? (
       <p className="text-zinc-300">
         {stateData.closeness}/100 ·{" "}
-        <span className="font-medium text-rose-300">{formatMoodLabel(stateData.mood)}</span>
+        <span className="font-medium text-zinc-300">{formatMoodLabel(stateData.mood)}</span>
       </p>
     ) : loading ? (
       <div className="h-4 w-28 animate-pulse rounded bg-zinc-800" />

@@ -22,6 +22,7 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const requestedId = searchParams.get("sessionId");
+    const personaId = searchParams.get("persona") || "laura";
 
     let sessionId: string | null = null;
     if (requestedId) {
@@ -39,9 +40,9 @@ export async function GET(req: Request) {
       }
       sessionId = requestedId;
     } else {
-      sessionId = await getMostActiveSessionId();
+      sessionId = await getMostActiveSessionId("chat", personaId);
       if (!sessionId) {
-        sessionId = await createSession("Curhat Bot");
+        sessionId = await createSession("Curhat Bot", "chat", personaId);
       }
     }
 
@@ -86,7 +87,7 @@ export async function GET(req: Request) {
 
     const [messagesRes, sessions] = await Promise.all([
       messagesQuery,
-      listSessions(),
+      listSessions(50, "chat", personaId),
     ]);
 
     const hasMore = messagesRes.rows.length > limit;
@@ -128,10 +129,13 @@ export async function GET(req: Request) {
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
-    const sessionId = await createSession();
-    const sessions = await listSessions();
+    const body = await req.json().catch(() => null);
+    const personaId =
+      typeof body?.persona === "string" && body.persona ? body.persona : "laura";
+    const sessionId = await createSession("Obrolan baru", "chat", personaId);
+    const sessions = await listSessions(50, "chat", personaId);
     return NextResponse.json({ sessionId, messages: [], sessions });
   } catch (error) {
     console.error("Sessions POST error:", error);

@@ -1,46 +1,536 @@
 @import "tailwindcss";
 
+/* Another Universe: strictly achromatic monochrome, glass + depth.
+   Tokens adapted from Ryel's reference style. */
 :root {
-  --bg-shell: #090817;
-  --bg-surface: #100e26;
-  --bg-card: #171435;
-  --bg-card-hover: #211c4a;
-  --bg-input: #13102c;
+  --surface: #0e0e10;
+  --surface-hd: #17171a;
+  --surface-alt: #111113;
+  --surface-deep: #09090b;
+  --card: rgba(20, 20, 22, 0.82);
+  --card-solid: #141416;
+  --ink: rgba(255, 255, 255, 0.95);
+  --ink-2: rgba(255, 255, 255, 0.72);
+  --ink-3: rgba(255, 255, 255, 0.48);
+  --ink-icon: rgba(255, 255, 255, 0.86);
+  --line: rgba(255, 255, 255, 0.16);
+  --line-strong: rgba(255, 255, 255, 0.34);
+  --glass-bg: rgba(255, 255, 255, 0.045);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-hi: rgba(255, 255, 255, 0.24);
+  --accent: #f5f5f5;
+  --accent-hover: #ffffff;
+  --radius: 8px;
+  --radius-card: 10px;
+  --perspective: 1000px;
+  --pulse-period: 3.2s;
 
-  --border-subtle: rgba(129, 140, 248, 0.18);
-  --border-strong: rgba(139, 92, 246, 0.42);
+  /* legacy aliases used across components */
+  --bg-shell: var(--surface-deep);
+  --bg-surface: var(--surface);
+  --bg-card: var(--card-solid);
+  --bg-card-hover: var(--surface-hd);
+  --bg-input: var(--surface-alt);
+  --border-subtle: var(--line);
+  --border-strong: var(--line-strong);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+  --accent-primary: var(--accent);
+  --accent-secondary: #d4d4d8;
+  --accent-glow: rgba(255, 255, 255, 0.14);
 
-  --text-primary: #eef0ff;
-  --text-secondary: #a9add9;
-  --text-muted: #767aad;
-
-  --accent-primary: #5b5ce6;
-  --accent-secondary: #7c4dff;
-  --accent-glow: rgba(109, 94, 247, 0.24);
-
-  --background: var(--bg-shell);
-  --foreground: var(--text-primary);
+  --background: var(--surface-deep);
+  --foreground: var(--ink);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: var(--bg-shell);
-    --foreground: var(--text-primary);
-  }
+  --font-sans: var(--font-space-grotesk);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
 @layer base {
   html,
   body {
-    background-color: var(--bg-shell);
-    color: var(--text-primary);
-    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+    background-color: var(--surface-deep);
+    color: var(--ink);
+    font-family: var(--font-space-grotesk), system-ui, -apple-system, "Segoe UI", sans-serif;
   }
+
+  ::selection {
+    background: rgba(255, 255, 255, 0.88);
+    color: #0a0a0b;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.32); }
+}
+
+/* Ambient 3D backdrop: starfield canvas, orbit rings, horizon glow,
+   flowing perspective grid floor. Semua monochrome, kelihatan tanpa hover. */
+.au-ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 42%, rgba(255, 255, 255, 0.045), transparent 60%),
+    radial-gradient(ellipse 90% 60% at 50% 115%, rgba(255, 255, 255, 0.03), transparent 65%),
+    #030304;
+}
+.au-stars { position: absolute; inset: 0; }
+
+/* Pita aurora monochrome bergeser pelan di langit */
+.au-aurora {
+  position: absolute;
+  left: -25%;
+  width: 150%;
+  height: 46vh;
+  border-radius: 50%;
+  filter: blur(28px);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.au-aurora-a {
+  top: -24vh;
+  background: linear-gradient(100deg, transparent 8%, rgba(255,255,255,0.13) 38%, rgba(255,255,255,0.05) 58%, transparent 88%);
+  animation: au-aurora-a 17s ease-in-out infinite alternate;
+}
+.au-aurora-b {
+  top: -30vh;
+  background: linear-gradient(82deg, transparent 16%, rgba(255,255,255,0.09) 48%, transparent 82%);
+  animation: au-aurora-b 23s ease-in-out infinite alternate;
+}
+@keyframes au-aurora-a {
+  from { transform: translateX(-4%) rotate(-3deg) scaleY(1); opacity: 0.65; }
+  to { transform: translateX(4%) rotate(2deg) scaleY(1.25); opacity: 1; }
+}
+@keyframes au-aurora-b {
+  from { transform: translateX(5%) rotate(2deg) scaleY(1.15); opacity: 0.5; }
+  to { transform: translateX(-5%) rotate(-2deg) scaleY(0.9); opacity: 0.9; }
+}
+
+/* Vignette hidup, napas sangat halus di tepi layar */
+.au-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 88% 78% at 50% 44%, transparent 52%, rgba(0,0,0,0.72) 100%);
+  animation: au-vignette-breathe 9s ease-in-out infinite;
+}
+@keyframes au-vignette-breathe {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1; }
+}
+
+/* Orbit rings 3D berputar pelan di kanan atas */
+.au-orbit-scene {
+  position: absolute;
+  top: -16vmax;
+  right: -14vmax;
+  width: 62vmax;
+  height: 62vmax;
+  perspective: 900px;
+  transform-style: preserve-3d;
+  opacity: 0.9;
+}
+.au-orbit {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 0 60px rgba(255, 255, 255, 0.05),
+    0 0 40px rgba(255, 255, 255, 0.04);
+  transform-style: preserve-3d;
+}
+.au-orbit-a { animation: au-orbit-a 26s linear infinite; }
+.au-orbit-b {
+  inset: 13%;
+  border-color: rgba(255, 255, 255, 0.24);
+  border-style: dashed;
+  animation: au-orbit-b 18s linear infinite reverse;
+}
+.au-orbit-dot {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 18px 4px rgba(255, 255, 255, 0.65);
+}
+.au-orbit-c {
+  inset: 27%;
+  border-color: rgba(255, 255, 255, 0.3);
+  animation: au-orbit-c 12s linear infinite;
+}
+@keyframes au-orbit-c {
+  from { transform: rotateX(58deg) rotateY(-24deg) rotateZ(360deg); }
+  to { transform: rotateX(58deg) rotateY(-24deg) rotateZ(0deg); }
+}
+.au-orbit-dot-sm { width: 5px; height: 5px; top: -3px; }
+.au-orbit-core {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12vmax;
+  height: 12vmax;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle at 35% 32%, rgba(255,255,255,0.34), rgba(255,255,255,0.06) 55%, transparent 72%);
+  box-shadow: 0 0 90px 30px rgba(255, 255, 255, 0.08);
+  animation: au-halo-pulse calc(var(--pulse-period) * 2) ease-in-out infinite;
+}
+@keyframes au-orbit-a {
+  from { transform: rotateX(68deg) rotateZ(0deg); }
+  to { transform: rotateX(68deg) rotateZ(360deg); }
+}
+@keyframes au-orbit-b {
+  from { transform: rotateX(74deg) rotateY(18deg) rotateZ(0deg); }
+  to { transform: rotateX(74deg) rotateY(18deg) rotateZ(360deg); }
+}
+
+/* Horizon glow tempat grid floor bertemu langit */
+.au-horizon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 78px);
+  height: 120px;
+  background: radial-gradient(ellipse 70% 100% at 50% 100%, rgba(255, 255, 255, 0.06), transparent 70%);
+  opacity: 0.55;
+  animation: au-horizon-breathe 7s ease-in-out infinite;
+}
+@keyframes au-horizon-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
+}
+.au-horizon::after {
+  content: "";
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(255,255,255,0.55), transparent);
+  box-shadow: 0 0 24px 2px rgba(255, 255, 255, 0.28);
+}
+
+/* Grid floor perspective yang mengalir maju terus */
+.au-grid-floor {
+  position: absolute;
+  left: -60%;
+  right: -60%;
+  bottom: calc(max(0.75rem, env(safe-area-inset-bottom)) + 72px);
+  height: 46%;
+  background:
+    repeating-linear-gradient(to right, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 64px);
+  opacity: 0.28;
+  background-size: 64px 64px;
+  transform: perspective(620px) rotateX(63deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.95) 55%, transparent 98%);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.95) 55%, transparent 98%);
+}
+@keyframes au-grid-flow {
+  from { transform: perspective(620px) rotateX(63deg) translateY(0); }
+  to { transform: perspective(620px) rotateX(63deg) translateY(64px); }
+}
+
+.au-flow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30%;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.5), transparent);
+  background-size: 42% 100%;
+  background-repeat: no-repeat;
+  animation: au-flow-travel 6s linear infinite;
+  opacity: 0.65;
+}
+.au-flow-b {
+  top: 58%;
+  animation-duration: 9s;
+  animation-delay: 3.2s;
+  animation-direction: reverse;
+  opacity: 0.4;
+}
+
+@keyframes au-halo-pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@keyframes au-flow-travel {
+  from { background-position: -45% 0; }
+  to { background-position: 145% 0; }
+}
+@keyframes au-accent-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.32); }
+  50% { box-shadow: 0 0 0 7px rgba(255, 255, 255, 0); }
+}
+@keyframes au-rise {
+  from { opacity: 0; transform: translateY(14px) translateZ(-60px) rotateX(6deg); }
+  to { opacity: 1; transform: translateY(0) translateZ(0) rotateX(0deg); }
+}
+@keyframes au-enter {
+  from { opacity: 0; transform: perspective(1100px) translateY(26px) translateZ(-140px) rotateX(7deg); }
+  to { opacity: 1; transform: perspective(1100px) translateY(0) translateZ(0) rotateX(0deg); }
+}
+@keyframes au-float {
+  0%, 100% { transform: translateY(0) translateZ(30px); }
+  50% { transform: translateY(-7px) translateZ(30px); }
+}
+
+.au-glass {
+  background: var(--card);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-card);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 4px 18px rgba(0, 0, 0, 0.4);
+}
+.au-depth {
+  transform-style: preserve-3d;
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;
+}
+.au-depth:hover {
+  transform: perspective(var(--perspective)) rotateX(2.5deg) rotateY(-2.5deg) translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 34px 80px rgba(0, 0, 0, 0.65),
+    0 0 42px rgba(255, 255, 255, 0.07);
+}
+.au-mono-label {
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+}
+.au-rise { animation: au-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.au-pulse-dot { animation: au-accent-pulse var(--pulse-period) ease-in-out infinite; }
+
+/* Tilt 3D mengikuti pointer + specular highlight bergerak */
+.au-tilt {
+  --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --spec: 0;
+  position: relative;
+  transform: perspective(1000px) rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s ease;
+  will-change: transform;
+}
+.au-tilt:hover {
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    0 44px 100px rgba(0, 0, 0, 0.7),
+    0 0 64px rgba(255, 255, 255, 0.1);
+}
+.au-spec {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--spec);
+  transition: opacity 0.3s ease;
+  background: radial-gradient(420px circle at var(--mx) var(--my), rgba(255,255,255,0.16), transparent 65%);
+  transform: translateZ(1px);
+}
+.au-lift-1 { transform: translateZ(18px); }
+.au-lift-2 { transform: translateZ(36px); }
+.au-lift-3 { transform: translateZ(56px); }
+.au-float { animation: au-float 5s ease-in-out infinite; transform-style: preserve-3d; }
+.au-enter { animation: au-enter 0.8s cubic-bezier(0.16, 0.84, 0.24, 1) both; }
+.au-enter-1 { animation-delay: 0.08s; }
+.au-enter-2 { animation-delay: 0.18s; }
+.au-enter-3 { animation-delay: 0.28s; }
+
+/* Bubble chat depth nyata */
+.au-bubble-user {
+  background: linear-gradient(145deg, #ffffff, #d4d4d8 70%, #a1a1aa);
+  color: #09090b;
+  border: 1px solid rgba(255,255,255,0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.95),
+    inset 0 -8px 16px rgba(0,0,0,0.14),
+    0 14px 34px rgba(0,0,0,0.5),
+    0 0 26px rgba(255,255,255,0.14);
+  transition: transform 0.25s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.25s ease;
+}
+.au-bubble-user:hover {
+  transform: perspective(800px) translateY(-2px) rotateX(2deg);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.95),
+    inset 0 -8px 16px rgba(0,0,0,0.14),
+    0 22px 44px rgba(0,0,0,0.55),
+    0 0 40px rgba(255,255,255,0.2);
+}
+.au-bubble-laura {
+  background: linear-gradient(150deg, rgba(38,38,42,0.9), rgba(16,16,18,0.88));
+  border: 1px solid rgba(255,255,255,0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.18),
+    inset 0 -10px 20px rgba(0,0,0,0.45),
+    0 16px 38px rgba(0,0,0,0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.25s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.25s ease;
+}
+.au-bubble-laura:hover {
+  transform: perspective(800px) translateY(-2px) rotateX(2deg);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.22),
+    inset 0 -10px 20px rgba(0,0,0,0.45),
+    0 24px 48px rgba(0,0,0,0.6),
+    0 0 34px rgba(255,255,255,0.08);
+}
+
+/* Tombol depth */
+.au-btn-3d {
+  background: linear-gradient(160deg, #ffffff, #d4d4d8 75%, #a1a1aa);
+  color: #09090b;
+  border: 1px solid rgba(255,255,255,0.8);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -3px 0 rgba(0,0,0,0.22),
+    0 12px 32px rgba(0,0,0,0.5),
+    0 0 34px rgba(255,255,255,0.18);
+  transition: transform 0.2s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.2s ease, filter 0.2s ease;
+}
+.au-btn-3d:hover {
+  transform: perspective(700px) translateY(-3px) rotateX(4deg);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 -3px 0 rgba(0,0,0,0.22),
+    0 20px 44px rgba(0,0,0,0.55),
+    0 0 52px rgba(255,255,255,0.28);
+}
+.au-btn-3d:active { transform: translateY(1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Background tetap hidup, hanya jauh lebih lambat. Yang dimatikan
+     hanya gerakan UI yang bisa mengganggu. */
+  .au-horizon { animation-duration: 16s; }
+  .au-vignette { animation-duration: 20s; }
+  .au-fallback-ring { animation-duration: 42s; }
+  .au-fallback-pulse { animation-duration: 11s; }
+  .au-rise, .au-enter, .au-float, .au-aurora { animation: none; }
+  .au-depth, .au-tilt, .au-bubble-user, .au-bubble-laura, .au-btn-3d { transition: none; }
+  .au-depth:hover, .au-tilt, .au-bubble-user:hover,
+  .au-bubble-laura:hover, .au-btn-3d:hover { transform: none; }
+}
+
+/* Fallback gerakan murni CSS: ring berputar dan pulse merambat di posisi
+   black hole. Tetap hidup walau canvas gagal mount, dan tidak dimatikan
+   oleh prefers-reduced-motion, hanya diperlambat. */
+.au-fallback-ring {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(52vmin, 460px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.75);
+  border-bottom-color: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 44px rgba(255, 255, 255, 0.1), inset 0 0 34px rgba(255, 255, 255, 0.06);
+  animation: au-fallback-spin 14s linear infinite;
+  pointer-events: none;
+}
+.au-fallback-pulse {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  translate: -50% -50%;
+  width: min(52vmin, 460px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  animation: au-fallback-pulse 4.6s ease-out infinite;
+  pointer-events: none;
+}
+@keyframes au-fallback-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes au-fallback-pulse {
+  0% { transform: scale(0.55); opacity: 0.55; }
+  70% { opacity: 0.12; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+@media (max-width: 640px) {
+  /* Selaras dengan pusat black hole canvas di mobile: kanan atas,
+     utuh di dalam frame, tidak melintasi judul dan kartu. */
+  .au-fallback-ring, .au-fallback-pulse {
+    top: 42%;
+    left: 50%;
+    translate: -50% -50%;
+    width: min(74vw, 320px);
+    opacity: 0.14;
+  }
+  .au-fallback-pulse { animation-name: au-fallback-pulse-mobile; }
+  .au-ambient {
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 42%, rgba(255, 255, 255, 0.04), transparent 60%),
+      radial-gradient(ellipse 90% 60% at 50% 115%, rgba(255, 255, 255, 0.03), transparent 65%),
+      #030304;
+  }
+}
+@keyframes au-fallback-pulse-mobile {
+  0% { transform: scale(0.55); opacity: 0.3; }
+  70% { opacity: 0.07; }
+  100% { transform: scale(1.3); opacity: 0; }
+}
+
+/* Chat refine: typing indicator, ekor bubble halus, lompat ke bawah */
+@keyframes au-typing-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.au-typing-dot {
+  width: 7px; height: 7px; border-radius: 999px;
+  background: rgba(255,255,255,0.9);
+  box-shadow: 0 0 8px rgba(255,255,255,0.35);
+  animation: au-typing-bounce 1.2s ease-in-out infinite;
+}
+.au-typing-dot:nth-child(2) { animation-delay: 0.15s; }
+.au-typing-dot:nth-child(3) { animation-delay: 0.3s; }
+.au-bubble-tail-user { border-bottom-right-radius: 4px; }
+.au-bubble-tail-laura { border-bottom-left-radius: 4px; }
+.au-chat-scroll { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  .au-typing-dot { animation-duration: 2.4s; }
+  .au-chat-scroll { scroll-behavior: auto; }
+}
+
+/* Mobile rapi 360-430px: anti overflow, anti zoom input, safe area */
+html, body { overflow-x: clip; }
+img, video { max-width: 100%; }
+@media (max-width: 640px) {
+  input, textarea, select { font-size: 16px !important; }
+  .au-glass, .au-card { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  .au-grid-floor { opacity: 0.2; }
+  .au-horizon { opacity: 0.35; }
+}
+
+/* Teks loading efek negatif: selalu kontras di atas black hole dan horizon */
+.au-loading-negative {
+  color: #ffffff;
+  mix-blend-mode: difference;
 }

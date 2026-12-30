@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { MessageSquare, Plus, Trash2, X } from "lucide-react";
 import { formatDayDivider, formatTimeWib } from "@/lib/time";
-import { PushToggle } from "./PushToggle";
 
 interface SessionSummary {
   id: string;
@@ -97,7 +96,7 @@ export function SessionSidebar({
         <button
           type="button"
           onClick={onNewSession}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5b5ce6] to-[#7c4dff] px-3 py-2 text-xs font-semibold text-white shadow-[0_6px_20px_var(--accent-glow)] transition hover:brightness-110"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-zinc-100 to-zinc-300 px-3 py-2 text-xs font-semibold text-zinc-950 shadow-[0_6px_20px_var(--accent-glow)] transition hover:brightness-110"
           >
           <Plus className="h-4 w-4" />
           Sesi Baru
@@ -116,7 +115,7 @@ export function SessionSidebar({
       </div>
     ) : sessions.length === 0 ? (
       <div className="flex flex-col items-center justify-center px-3 py-8 text-center">
-        <MessageSquare className="mb-2 h-5 w-5 text-indigo-400/60" />
+        <MessageSquare className="mb-2 h-5 w-5 text-zinc-400/60" />
         <p className="text-xs font-medium text-[var(--text-secondary)]">
           Belum ada riwayat sesi
         </p>
@@ -137,7 +136,7 @@ export function SessionSidebar({
               onClick={() => onSelectSession?.(item.id)}
               className={`w-full rounded-xl border px-3 py-2 text-left transition ${
                 isActive
-                ? "border-[var(--border-strong)] bg-gradient-to-r from-[#5b5ce6]/25 to-[#7c4dff]/15 text-[var(--text-primary)] shadow-[inset_0_0_0_1px_rgba(165,180,252,0.14)]"
+                ? "border-[var(--border-strong)] bg-gradient-to-r from-white/10 to-white/[0.04] text-[var(--text-primary)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.14)]"
                 : "border-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-card)]/70 hover:text-[var(--text-primary)]"
               }`}
               >
@@ -146,7 +145,7 @@ export function SessionSidebar({
                   {item.title || `Sesi ${item.id.slice(0, 8)}`}
                 </p>
                 {isActive && (
-                <span className="shrink-0 rounded-full bg-indigo-400/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
+                <span className="shrink-0 rounded-full bg-zinc-400/20 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200">
                   Sekarang
                 </span>
               )}
@@ -180,15 +179,6 @@ export function SessionSidebar({
     )}
       </div>
 
-      <div className="space-y-2 border-t border-[var(--border-subtle)] p-3 text-xs text-[var(--text-secondary)]">
-        <PushToggle />
-        <div className="flex items-center justify-between">
-          <span>Status Proaktif</span>
-          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-            Aktif
-          </span>
-        </div>
-      </div>
     </div>
   );
 }

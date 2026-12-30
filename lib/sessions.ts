@@ -1,4 +1,5 @@
 import { pool } from "@/lib/db";
+import { ensureWorldTables } from "@/lib/world";
 
 /**
  * Query sesi bersama.
@@ -20,7 +21,12 @@ export type SessionListItem = {
 
 const MOST_ACTIVE_ORDER = `coalesce(max(m.created_at), s.created_at) desc`;
 
-export async function listSessions(limit = 50): Promise<SessionListItem[]> {
+export async function listSessions(
+  limit = 50,
+  mode: "chat" | "story" = "chat",
+  personaId = "laura"
+): Promise<SessionListItem[]> {
+  await ensureWorldTables();
   const res = await pool.query(
     `select s.id, s.title, s.created_at,
             coalesce(max(m.created_at), s.created_at) as updated_at,
@@ -30,10 +36,11 @@ export async function listSessions(limit = 50): Promise<SessionListItem[]> {
              order by id desc limit 1) as preview
      from sessions s
      left join messages m on m.session_id = s.id
+     where coalesce(s.mode, 'chat') = $2 and coalesce(s.persona_id, 'laura') = $3
      group by s.id
      order by ${MOST_ACTIVE_ORDER}
      limit $1`,
-    [limit]
+    [limit, mode, personaId]
   );
   return res.rows.map((row) => ({
     id: row.id,
@@ -49,22 +56,33 @@ export async function listSessions(limit = 50): Promise<SessionListItem[]> {
 }
 
 /** Id sesi paling baru beraktivitas, atau null kalau belum ada sesi. */
-export async function getMostActiveSessionId(): Promise<string | null> {
+export async function getMostActiveSessionId(
+  mode: "chat" | "story" = "chat",
+  personaId = "laura"
+): Promise<string | null> {
+  await ensureWorldTables();
   const res = await pool.query(
     `select s.id
      from sessions s
      left join messages m on m.session_id = s.id
+     where coalesce(s.mode, 'chat') = $1 and coalesce(s.persona_id, 'laura') = $2
      group by s.id
      order by ${MOST_ACTIVE_ORDER}
-     limit 1`
+     limit 1`,
+    [mode, personaId]
   );
   return res.rows[0]?.id ?? null;
 }
 
-export async function createSession(title = "Obrolan baru"): Promise<string> {
+export async function createSession(
+  title = "Obrolan baru",
+  mode: "chat" | "story" = "chat",
+  personaId = "laura"
+): Promise<string> {
+  await ensureWorldTables();
   const res = await pool.query(
-    "insert into sessions (title) values ($1) returning id",
-    [title]
+    "insert into sessions (title, mode, persona_id) values ($1, $2, $3) returning id",
+    [title, mode, personaId]
   );
   return res.rows[0].id;
 }

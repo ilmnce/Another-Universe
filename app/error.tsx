@@ -14,7 +14,7 @@ export default function ErrorPage({
       <button
         type="button"
         onClick={reset}
-        className="rounded-xl bg-gradient-to-r from-[#5b5ce6] to-[#7c4dff] px-4 py-2 text-sm font-medium text-white transition hover:brightness-110"
+        className="rounded-xl bg-gradient-to-r from-zinc-100 to-zinc-300 px-4 py-2 text-sm font-medium text-zinc-950 transition hover:brightness-110"
       >
         Coba lagi
       </button>

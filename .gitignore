@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Prompt Omni Director asli, server side, jangan ikut repo
+lib/prompts/omni-director.ts

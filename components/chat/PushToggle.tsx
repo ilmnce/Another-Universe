@@ -127,7 +127,7 @@ export function PushToggle() {
       className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-subtle)] px-3 py-2 text-left text-xs text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50"
     >
       {state === "on" ? (
-        <Bell className="h-3.5 w-3.5 text-emerald-300" />
+        <Bell className="h-3.5 w-3.5 text-zinc-300" />
       ) : (
         <BellOff className="h-3.5 w-3.5" />
       )}

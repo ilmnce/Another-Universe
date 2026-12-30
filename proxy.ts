@@ -1,68 +1,82 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
-const COOKIE_NAME = "laura_auth";
+/**
+ * Gerbang auth Another Universe: semua halaman dan API UI butuh
+ * session cookie bertanda tangan. Yang terbuka hanya halaman
+ * sign in/sign up, endpoint auth, aset statis, dan route cron
+ * (cron menjaga dirinya sendiri pakai header authorization).
+ */
 
-async function verifyToken(token: string | undefined, secret: string): Promise<boolean> {
-  if (!token) return false;
-  const parts = token.split(".");
-  if (parts.length !== 3) return false;
+const SESSION_COOKIE = "au_session";
 
-  const [version, expStr, sigHex] = parts;
-  if (version !== "v1") return false;
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/manifest.webmanifest"]);
 
-  const exp = Number(expStr);
-  if (!Number.isFinite(exp) || Date.now() > exp) return false;
-
-  const payload = `${version}.${expStr}`;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"]
-  );
-
-  const sigBytes = new Uint8Array(
-    (sigHex.match(/.{1,2}/g) ?? []).map((b) => parseInt(b, 16))
-  );
-  if (sigBytes.length !== 32) return false;
-
-  return crypto.subtle.verify(
-    "HMAC",
-    key,
-    sigBytes,
-    new TextEncoder().encode(payload)
-  );
+function isPublic(pathname: string): boolean {
+  if (PUBLIC_PATHS.has(pathname)) return true;
+  if (pathname.startsWith("/api/auth/")) return true;
+  if (pathname.startsWith("/api/cron/")) return true;
+  if (/\.(png|jpg|jpeg|webp|svg|ico|txt)$/.test(pathname)) return true;
+  return false;
 }
 
-export async function proxy(req: NextRequest) {
-  const { pathname } = req.nextUrl;
+function base64urlToBytes(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(padded + "=".repeat((4 - (padded.length % 4)) % 4));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 
-  if (
-    pathname === "/login" ||
-    pathname.startsWith("/login/") ||
-    pathname === "/api/auth/login" ||
-    pathname.startsWith("/api/cron/") ||
-    pathname.startsWith("/_next/") ||
-    pathname === "/favicon.ico" ||
-    pathname === "/sw.js" ||
-    pathname === "/manifest.webmanifest"
-  ) {
-    return NextResponse.next();
-  }
-
+async function isValidSession(token: string | undefined): Promise<boolean> {
   const secret = process.env.AUTH_COOKIE_SECRET;
-  const token = req.cookies.get(COOKIE_NAME)?.value;
+  if (!token || !secret) return false;
+  const [payload, signature] = token.split(".");
+  if (!payload || !signature) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      base64urlToBytes(signature) as BufferSource,
+      new TextEncoder().encode(payload)
+    );
+    if (!valid) return false;
+    const data = JSON.parse(
+      new TextDecoder().decode(base64urlToBytes(payload))
+    );
+    return (
+      typeof data.uid === "string" &&
+      typeof data.exp === "number" &&
+      data.exp >= Math.floor(Date.now() / 1000)
+    );
+  } catch {
+    return false;
+  }
+}
 
-  if (!secret || !(await verifyToken(token, secret))) {
-    if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const loginUrl = new URL("/login", req.url);
-    return NextResponse.redirect(loginUrl);
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  if (isPublic(pathname)) return NextResponse.next();
+
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (await isValidSession(token)) return NextResponse.next();
+
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: "Belum login. Silakan masuk dulu." },
+      { status: 401 }
+    );
   }
 
-  return NextResponse.next();
+  const loginUrl = new URL("/login", request.url);
+  if (pathname !== "/") loginUrl.searchParams.set("next", pathname);
+  return NextResponse.redirect(loginUrl);
 }
 
 export const config = {

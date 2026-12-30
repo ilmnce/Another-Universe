@@ -146,3 +146,68 @@ create table if not exists public.push_subscriptions (
   created_at timestamptz not null default now()
 );
 alter table public.push_subscriptions enable row level security;
+
+-- ----------------------------------------------------------------------------
+-- app_users: akun username + password Another Universe.
+-- Username unik case-insensitive lewat username_lower unique.
+-- password_hash berisi hash scrypt, bukan password asli.
+-- ----------------------------------------------------------------------------
+create table if not exists public.app_users (
+  id uuid primary key default gen_random_uuid(),
+  username text not null,
+  username_lower text not null unique,
+  password_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+-- ----------------------------------------------------------------------------
+-- Story Mode + state dunia Another Universe.
+-- sessions.mode memisahkan riwayat chat biasa dan story, persona_id
+-- menandai pemilik sesi. persona_world_state menyimpan lokasi terakhir
+-- yang diketahui user beserta masa berlaku konteksnya.
+-- ----------------------------------------------------------------------------
+alter table public.sessions add column if not exists mode text not null default 'chat';
+alter table public.sessions add column if not exists persona_id text not null default 'laura';
+
+create table if not exists public.persona_world_state (
+  persona_id text primary key,
+  location text,
+  source text,
+  since timestamptz,
+  expires_at timestamptz,
+  last_story_summary text,
+  updated_at timestamptz not null default now()
+);
+alter table public.persona_world_state enable row level security;
+
+-- Karakter teman AI, memori compact harian, dan arsip transcript mentah.
+create table if not exists public.ai_characters (
+  id text primary key,
+  full_name text not null,
+  physical_description text not null default '',
+  personality text not null default '',
+  mental_state text not null default '',
+  relationship text not null default '',
+  nationality text not null default '',
+  chat_unlocked boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.persona_transcripts (
+  id bigint generated always as identity primary key,
+  persona_id text not null,
+  day date not null,
+  transcript text not null,
+  created_at timestamptz not null default now(),
+  unique (persona_id, day)
+);
+create table if not exists public.persona_memories (
+  id bigint generated always as identity primary key,
+  persona_id text not null,
+  day date not null,
+  summary text not null,
+  created_at timestamptz not null default now(),
+  unique (persona_id, day)
+);
+alter table public.ai_characters enable row level security;
+alter table public.persona_transcripts enable row level security;
+alter table public.persona_memories enable row level security;

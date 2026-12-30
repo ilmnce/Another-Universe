@@ -1,8 +1,10 @@
-import { ai, GEMINI_MODEL } from "@/lib/ai";
+import { ai, LLM_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
 import { SYSTEM_PROMPT_COMPACT as SYSTEM_PROMPT } from "@/lib/prompts/laura"
 import { buildTimeContext, getUserMemoryContext } from "@/lib/context";
 import { isUuid, MAX_MESSAGE_CHARS } from "@/lib/validation";
+import { buildTypingInstruction, getTypingPersonality } from "@/lib/typing-personality";
+import { CHAT_DELIVERY_HEADERS, deliverReplyStream } from "@/lib/chat-delivery";
 
 
 type RouteContext = {
@@ -139,10 +141,10 @@ export async function PATCH(req: Request, context: RouteContext) {
 
     const userContext = await getUserMemoryContext();
     const timeContext = await buildTimeContext(target.created_at);
-    const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}`;
+    const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}\n${buildTypingInstruction(getTypingPersonality("laura"))}`;
 
     const stream = await ai.models.generateContentStream({
-      model: GEMINI_MODEL,
+      model: LLM_MODEL,
       contents,
       config: {
         systemInstruction,
@@ -150,38 +152,25 @@ export async function PATCH(req: Request, context: RouteContext) {
       },
     });
 
-    const encoder = new TextEncoder();
     let fullReply = "";
-
-    const readable = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const chunk of stream) {
-            if (chunk.text) {
-              fullReply += chunk.text;
-              controller.enqueue(encoder.encode(chunk.text));
-            }
-          }
-
-          if (fullReply.trim()) {
-            await pool.query(
-              "insert into messages (session_id, role, content) values ($1, 'assistant', $2)",
-              [sessionId, fullReply]
-            );
-          }
-
-          controller.close();
-        } catch (err) {
-          controller.error(err);
-        }
-      },
+    for await (const chunk of stream) {
+      if (chunk.text) fullReply += chunk.text;
+    }
+    if (!fullReply.trim()) {
+      return Response.json(
+        { error: "Gagal mengedit pesan dan me-refresh balasan." },
+        { status: 502 }
+      );
+    }
+    const readable = deliverReplyStream({
+      sessionId,
+      rawReply: fullReply,
+      personaId: "laura",
+      userText: cleanContent,
     });
 
     return new Response(readable, {
-      headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-      },
+      headers: { ...CHAT_DELIVERY_HEADERS },
     });
   } catch (error) {
     console.error("PATCH message error:", error);

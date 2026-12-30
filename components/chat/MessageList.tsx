@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
+import { ArrowDown, Bot } from "lucide-react";
 import { renderInlineMarkdown } from "@/lib/formatMessage";
 import { formatDayDivider, formatTimeWib } from "@/lib/time";
 import type { VisibleItem } from "./types";
@@ -29,7 +30,7 @@ type MessageListProps = {
 };
 
 /**
- * Daftar bubble chat: pemisah hari, badge proaktif, foto, edit inline,
+ * Daftar bubble chat: pemisah hari, foto, edit inline,
  * retry/hapus untuk balasan gagal, salin, dan menu per pesan.
  * Semua state tinggal di page; komponen ini murni menampilkan.
  */
@@ -56,6 +57,17 @@ export function MessageList({
   onLoadOlder,
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [showJump, setShowJump] = useState(false);
+
+  function handleScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 320);
+  }
+
+  function jumpToBottom() {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }
 
   async function handleLoadOlder() {
     const el = scrollRef.current;
@@ -69,8 +81,8 @@ export function MessageList({
     });
   }
   return (
-    <div ref={scrollRef} className="relative z-0 flex-1 min-h-0 overflow-y-auto p-4">
-      <div className="mx-auto w-full max-w-2xl space-y-3">
+    <div ref={scrollRef} onScroll={handleScroll} className="au-chat-scroll relative z-0 min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-4">
+      <div className="mx-auto w-full max-w-2xl">
         {hasMore && (
           <div className="flex justify-center pb-1">
             <button
@@ -85,41 +97,66 @@ export function MessageList({
         )}
 
         {items.length === 0 && (
-          <p className="mt-10 text-center text-sm text-[var(--text-muted)]">
-            {emptyLabel}
-          </p>
+          <div className="au-enter mx-auto mt-14 flex max-w-xs flex-col items-center text-center">
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-full border border-white/20 bg-white/[0.04] backdrop-blur-md">
+              <Bot className="h-7 w-7 text-zinc-200" />
+              <span className="au-pulse-dot absolute right-1 bottom-1 h-2.5 w-2.5 rounded-full bg-zinc-50 ring-2 ring-zinc-950" />
+            </span>
+            <p className="au-mono-label au-loading-negative mt-4 text-[10px]">
+              Another Universe
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+              {emptyLabel}
+            </p>
+          </div>
         )}
 
-        {items.map(({ msg, originalIndex, showDivider }) => (
-          <div key={msg.id ?? originalIndex} className="space-y-2">
+        {items.map(({ msg, originalIndex, showDivider }, itemIndex) => {
+          const prevItem = items[itemIndex - 1];
+          const nextItem = items[itemIndex + 1];
+          const groupedWithPrev =
+            !showDivider && prevItem?.msg.role === msg.role;
+          const lastInGroup =
+            !nextItem || nextItem.showDivider || nextItem.msg.role !== msg.role;
+          return (
+          <div
+            key={msg.id ?? originalIndex}
+            className={groupedWithPrev ? "mt-1" : "mt-4 first:mt-0"}
+          >
             {showDivider && msg.createdAt && (
-              <div className="my-2 flex justify-center">
-                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/90 px-3 py-0.5 text-[11px] text-[var(--text-secondary)]">
+              <div className="my-4 flex items-center gap-3" aria-hidden>
+                <span className="h-px flex-1 bg-gradient-to-r from-transparent to-white/20" />
+                <span className="au-mono-label rounded-full border border-white/15 bg-black/50 px-3 py-1 text-[9px] text-zinc-400 backdrop-blur-md">
                   {formatDayDivider(msg.createdAt)}
                 </span>
+                <span className="h-px flex-1 bg-gradient-to-l from-transparent to-white/20" />
               </div>
             )}
 
             <div
-              className={`flex ${
+              className={`flex items-end gap-2 ${
                 msg.role === "user" ? "justify-end" : "justify-start"
               }`}
             >
+              {msg.role === "assistant" &&
+                (lastInGroup ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src="/laura-avatar.jpg"
+                    alt=""
+                    aria-hidden
+                    className="mb-0.5 h-7 w-7 shrink-0 rounded-full object-cover grayscale ring-1 ring-white/30 shadow-[0_0_10px_rgba(255,255,255,0.16)]"
+                  />
+                ) : (
+                  <span className="w-7 shrink-0" aria-hidden />
+                ))}
               <div
-                className={`group relative max-w-[80%] break-words rounded-2xl px-3.5 py-2 text-sm ${
+                className={`group relative au-rise max-w-[85%] break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[75%] ${
                   msg.role === "user"
-                    ? "bg-gradient-to-br from-[#4f52e8] to-[#6d4aff] text-white shadow-[0_8px_24px_var(--accent-glow)]"
-                    : "border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                    ? `au-bubble-user ${lastInGroup ? "au-bubble-tail-user" : ""}`
+                    : `au-bubble-laura text-[var(--text-primary)] ${lastInGroup ? "au-bubble-tail-laura" : ""}`
                 }`}
               >
-                {msg.role === "assistant" && msg.isProactive && (
-                  <div className="mb-1">
-                    <span className="inline-block rounded-full border border-violet-400/30 bg-violet-500/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-violet-200">
-                      Proaktif
-                    </span>
-                  </div>
-                )}
-
                 {msg.imageUrl && (
                   // Signed URL / data URL dinamis dari storage privat;
                   // next/image tidak cocok untuk sumber seperti ini.
@@ -138,20 +175,20 @@ export function MessageList({
                       onChange={(e) => onEditingTextChange(e.target.value)}
                       rows={3}
                       enterKeyHint="enter"
-                      className="w-full resize-none rounded-lg border border-indigo-300/40 bg-[#1a1640]/80 p-2 text-sm text-white focus:outline-none"
+                      className="w-full resize-none rounded-lg border border-white/25 bg-black/60 p-2 text-sm text-white focus:outline-none"
                     />
                     <div className="flex justify-end gap-2 text-xs">
                       <button
                         type="button"
                         onClick={onCancelEdit}
-                        className="text-indigo-100/80 hover:text-white"
+                        className="text-zinc-100/80 hover:text-white"
                       >
                         Batal
                       </button>
                       <button
                         type="button"
                         onClick={() => onSaveEdit(originalIndex)}
-                        className="rounded bg-white px-2.5 py-1 font-medium text-[#4f52e8]"
+                        className="rounded bg-white px-2.5 py-1 font-medium text-zinc-900"
                       >
                         Simpan {"&"} Refresh
                       </button>
@@ -159,11 +196,21 @@ export function MessageList({
                   </div>
                 ) : (
                   <p className="whitespace-pre-wrap leading-relaxed">
-                    {msg.content
-                      ? renderInlineMarkdown(msg.content)
-                      : loading && originalIndex === totalMessages - 1
-                        ? "..."
-                        : ""}
+                    {msg.content ? (
+                      renderInlineMarkdown(msg.content)
+                    ) : loading && originalIndex === totalMessages - 1 ? (
+                      <span
+                        className="flex items-center gap-1.5 py-1.5"
+                        role="status"
+                        aria-label="Laura sedang mengetik"
+                      >
+                        <span className="au-typing-dot" />
+                        <span className="au-typing-dot" />
+                        <span className="au-typing-dot" />
+                      </span>
+                    ) : (
+                      ""
+                    )}
                   </p>
                 )}
 
@@ -172,7 +219,7 @@ export function MessageList({
                     <button
                       type="button"
                       onClick={() => onRetry(originalIndex)}
-                      className="text-amber-300 underline hover:text-amber-200"
+                      className="text-zinc-300 underline hover:text-zinc-200"
                     >
                       Coba lagi
                     </button>
@@ -188,7 +235,7 @@ export function MessageList({
 
                 <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px] opacity-75 transition-opacity group-hover:opacity-100">
                   {msg.createdAt && (
-                    <span className="text-[10px] opacity-80 tabular-nums">
+                    <span className="font-mono text-[10px] tracking-wide opacity-70 tabular-nums">
                       {formatTimeWib(msg.createdAt)}
                     </span>
                   )}
@@ -242,10 +289,23 @@ export function MessageList({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
 
         <div ref={bottomRef} />
       </div>
+
+      {showJump && (
+        <button
+          type="button"
+          onClick={jumpToBottom}
+          aria-label="Lompat ke pesan terbaru"
+          title="Pesan terbaru"
+          className="au-btn-3d au-enter sticky bottom-3 left-full z-20 flex h-10 w-10 -translate-x-1 items-center justify-center rounded-full"
+        >
+          <ArrowDown className="h-5 w-5" />
+        </button>
+      )}
     </div>
   );
 }

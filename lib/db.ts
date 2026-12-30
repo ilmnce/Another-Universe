@@ -4,10 +4,12 @@ const globalForPg = globalThis as unknown as { pgPool?: Pool };
 
 function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
+  // Database lokal (Postgres dev di port 5433) tidak pakai SSL. Koneksi
+  // lain, termasuk forwarder lokal ke pooler Supabase, tetap wajib SSL.
   const isLocal =
     !connectionString ||
-    connectionString.includes("localhost") ||
-    connectionString.includes("127.0.0.1");
+    connectionString.includes("localhost:5433") ||
+    connectionString.includes("127.0.0.1:5433");
 
   const pool = new Pool({
     connectionString,

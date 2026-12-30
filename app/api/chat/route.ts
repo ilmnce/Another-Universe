@@ -1,4 +1,4 @@
-import { ai, GEMINI_MODEL } from "@/lib/ai";
+import { ai, LLM_MODEL } from "@/lib/ai";
 import { after } from "next/server";
 import { pool } from "@/lib/db";
 import {
@@ -6,8 +6,11 @@ import {
   buildRelationshipContext,
   updateRelationshipAfterTurn,
 } from "@/lib/relationship";
-import { SYSTEM_PROMPT } from "@/lib/prompts/laura";
+import { buildCharacterPrompt, getCharacter } from "@/lib/characters";
+import { getPersonaMemoryContext,
+  getTranscriptContext, maybeDailyCompact } from "@/lib/compact";
 import { buildTimeContext, getUserMemoryContext } from "@/lib/context";
+import { getMcContextFromCookies } from "@/lib/user-profile";
 import { extractAndSaveUserMemories } from "@/lib/memory-extractor";
 import { downloadStorageImage } from "@/lib/storage";
 import { maybeAutoTitleSession } from "@/lib/sessions";
@@ -22,6 +25,16 @@ import {
   getSessionSummary,
   maybeUpdateSessionSummary,
 } from "@/lib/summary";
+import { forcePresence, getPresence } from "@/lib/presence-server";
+import { buildTypingInstruction, getTypingPersonality } from "@/lib/typing-personality";
+import { CHAT_DELIVERY_HEADERS, deliverReplyStream } from "@/lib/chat-delivery";
+import {
+  buildChatWorldContext,
+  extractLocationMarker,
+  getWorldState,
+  setWorldLocation,
+  touchWorldState,
+} from "@/lib/world";
 
 
 type ParsedImage = { mimeType: string; base64: string };
@@ -38,8 +51,31 @@ function parseImageDataUrl(dataUrl: unknown): ParsedImage | null {
 
 export async function POST(req: Request) {
   try {
-    const { sessionId, message, imageData, storagePath, retry, retryMessageId } =
-      await req.json();
+    const {
+      sessionId,
+      message,
+      imageData,
+      storagePath,
+      retry,
+      retryMessageId,
+      persona,
+    } = await req.json();
+    const character = await getCharacter(
+      typeof persona === "string" && persona ? persona : "laura"
+    );
+    if (!character) {
+      return Response.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
+    }
+    if (!character.chatUnlocked) {
+      return Response.json(
+        {
+          error: `${character.fullName} belum bisa dichat. Selesaikan satu event Story Mode dulu.`,
+          locked: true,
+        },
+        { status: 403 }
+      );
+    }
+    await maybeDailyCompact(character.id);
 
     if (!isUuid(sessionId)) {
       return Response.json(
@@ -172,6 +208,31 @@ export async function POST(req: Request) {
       }
     }
 
+    // Dynamic status: saat Laura offline, pesan tetap tersimpan dan
+    // masuk antrean. Balasan dibuat nanti saat dia online lagi (client
+    // memicu mode retry) atau saat user menekan "Balas sekarang",
+    // yang juga lewat mode retry dan memaksa status online.
+    if (character.id !== "laura") {
+      // Persona baru belum punya jadwal kehadiran sendiri.
+    } else if (existingRetry) {
+      await forcePresence("online", 20).catch(() => null);
+    } else {
+      const presence = await getPresence();
+      if (presence.status === "offline") {
+        return Response.json(
+          {
+            queued: true,
+            userMessageId: userMessageId ? String(userMessageId) : null,
+            presence,
+          },
+          { status: 202 }
+        );
+      }
+      // Lagi ngobrol: tahan status online sebentar supaya tidak
+      // putus di tengah percakapan gara ganti blok jadwal.
+      await forcePresence("online", 15).catch(() => null);
+    }
+
     // Pada retry, trigger pause tidak diterapkan ulang: pesan aslinya
     // sudah pernah memicunya, dan retry bukan pesan baru dari user.
     const lower = existingRetry ? "" : cleanMessage.toLowerCase();
@@ -252,11 +313,16 @@ export async function POST(req: Request) {
       }
     );
 
-    const [relState, userContext, sessionSummary] = await Promise.all([
+    const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, mcContext] =
+      await Promise.all([
       getRelationshipState(),
       getUserMemoryContext(),
       getSessionSummary(sessionId),
-    ]);
+        getWorldState(character.id),
+        getPersonaMemoryContext(character.id),
+        getTranscriptContext(character.id, cleanMessage),
+        getMcContextFromCookies(),
+      ]);
     // Pesan user barusan sudah tersimpan di atas, jadi penilaian pola
     // muncul kesiangan bisa melihatnya sebagai kemunculan hari ini,
     // dan hitungan pesan sejak tengah malam untuk pamit tidur
@@ -267,10 +333,10 @@ export async function POST(req: Request) {
     });
     const relationshipContext = buildRelationshipContext(relState);
     const summaryContext = buildSummaryContext(sessionSummary);
-    const systemInstruction = `${SYSTEM_PROMPT}${userContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}`;
+    const systemInstruction = `${buildCharacterPrompt(character)}${character.id === "laura" ? userContext : ""}${mcContext}${memoryContext}${transcriptContext}\n${timeContext}\n${relationshipContext}\n${summaryContext}\n${buildChatWorldContext(world)}\n${buildTypingInstruction(getTypingPersonality(character.id))}`;
 
     const stream = await ai.models.generateContentStream({
-      model: GEMINI_MODEL,
+      model: LLM_MODEL,
       contents,
       config: {
         systemInstruction,
@@ -278,7 +344,6 @@ export async function POST(req: Request) {
       },
     });
 
-    const encoder = new TextEncoder();
     let fullReply = "";
 
     // Pekerjaan latar (ekstraksi memori + ringkasan sesi) dijalankan lewat
@@ -303,48 +368,53 @@ export async function POST(req: Request) {
       ]);
     });
 
-    const readable = new ReadableStream({
-      async start(controller) {
-        try {
-          for await (const chunk of stream) {
-            if (chunk.text) {
-              fullReply += chunk.text;
-              controller.enqueue(encoder.encode(chunk.text));
-            }
-          }
+    // Kumpulkan balasan model dulu, lalu kirim sebagai bubble
+    // terpisah dengan jeda mengetik sesuai personalitas Laura.
+    for await (const chunk of stream) {
+      if (chunk.text) fullReply += chunk.text;
+    }
 
-          if (fullReply.trim()) {
-            await pool.query(
-              "insert into messages (session_id, role, content) values ($1, 'assistant', $2)",
-              [sessionId, fullReply]
-            );
-            await updateRelationshipAfterTurn({
-              userText: cleanMessage,
-              hasImage: Boolean(parsedImage),
-              lastInteractionAt: relState.lastInteractionAt,
-              closeness: relState.closeness,
-              mood: relState.mood,
-            });
-          }
+    if (!fullReply.trim()) {
+      resolveReply("");
+      return Response.json(
+        { error: "Gagal mengambil balasan dari AI." },
+        { status: 502 }
+      );
+    }
 
-          resolveReply(fullReply);
-          controller.close();
-        } catch (err) {
-          resolveReply("");
-          controller.error(err);
-        }
-      },
-      cancel() {
-        // Client memutus stream di tengah jalan: jangan jalankan
-        // pekerjaan latar untuk balasan yang tidak pernah tersimpan.
-        resolveReply("");
+    // Penanda lokasi tersembunyi: kalau Laura memberitahu atau
+    // berpindah tempat lewat chat, state dunia terupdate dan
+    // penandanya tidak pernah tampil ke user.
+    const extracted = extractLocationMarker(fullReply);
+    fullReply = extracted.text || fullReply;
+    if (extracted.location) {
+      await setWorldLocation(extracted.location, "chat", character.id).catch(
+        () => null
+      );
+    } else if (world.known) {
+      await touchWorldState(character.id);
+    }
+
+    const readable = deliverReplyStream({
+      sessionId,
+      rawReply: fullReply,
+      personaId: character.id,
+      userText: cleanMessage,
+      onDelivered: async (joinedReply) => {
+        await updateRelationshipAfterTurn({
+          userText: cleanMessage,
+          hasImage: Boolean(parsedImage),
+          lastInteractionAt: relState.lastInteractionAt,
+          closeness: relState.closeness,
+          mood: relState.mood,
+        });
+        resolveReply(joinedReply);
       },
     });
 
     return new Response(readable, {
       headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
+        ...CHAT_DELIVERY_HEADERS,
         ...(userMessageId ? { "X-User-Message-Id": String(userMessageId) } : {}),
       },
     });

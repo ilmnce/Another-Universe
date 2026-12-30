@@ -7,6 +7,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { ImagePlus, SendHorizontal, X } from "lucide-react";
 
 type ChatInputProps = {
   input: string;
@@ -64,8 +65,8 @@ export function ChatInput({
   return (
     <>
       {pendingImage && (
-        <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-input)]/80 px-3 py-2">
-          <div className="mx-auto flex w-full max-w-2xl items-center gap-3">
+        <div className="shrink-0 px-3 pt-2">
+          <div className="au-glass mx-auto flex w-full max-w-2xl items-center gap-3 px-3 py-2.5">
             {/* Data URL hasil kompresi client; bukan aset statis. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -79,8 +80,10 @@ export function ChatInput({
             <button
               type="button"
               onClick={onClearPendingImage}
-              className="text-xs text-red-400 hover:text-red-300"
+              aria-label="Hapus foto"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-zinc-300 transition hover:bg-white/10 hover:text-white"
             >
+              <X className="h-3.5 w-3.5" />
               Hapus
             </button>
           </div>
@@ -89,9 +92,9 @@ export function ChatInput({
 
       <form
         onSubmit={onSubmit}
-        className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-3"
+        className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
-        <div className="mx-auto flex w-full max-w-2xl items-end gap-2">
+        <div className="au-glass au-depth mx-auto flex w-full max-w-2xl items-end gap-2 p-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -103,10 +106,11 @@ export function ChatInput({
             type="button"
             disabled={loading || !sessionId}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-sm text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--bg-card-hover)] disabled:opacity-50"
-            title="Tambah foto"
+            aria-label="Lampirkan foto"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-zinc-200 transition hover:-translate-y-0.5 hover:border-white/40 hover:bg-white/10 hover:text-white disabled:opacity-40 disabled:hover:translate-y-0"
+            title="Lampirkan foto"
           >
-            Foto
+            <ImagePlus className="h-5 w-5" />
           </button>
           <textarea
             ref={textareaRef}
@@ -130,15 +134,17 @@ export function ChatInput({
                 }
               }
             }}
-            placeholder="Ketik atau tulis pesan disini..."
-            className="max-h-32 flex-1 resize-none overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
+            placeholder="Tulis pesan ke Laura..."
+            className="max-h-32 min-h-10 flex-1 resize-none overflow-y-auto rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-50 placeholder:text-zinc-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition focus:border-white/40 focus:outline-none focus:ring-2 focus:ring-white/15"
           />
           <button
             type="submit"
             disabled={loading || !sessionId || (!input.trim() && !pendingImage)}
-            className="shrink-0 rounded-xl bg-gradient-to-r from-[#5b5ce6] to-[#7c4dff] px-4 py-2 text-sm font-medium text-white shadow-[0_6px_20px_var(--accent-glow)] transition hover:brightness-110 disabled:opacity-45"
+            aria-label="Kirim pesan"
+            className="au-btn-3d flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-bold disabled:opacity-40 disabled:hover:transform-none"
           >
-            Kirim
+            <span className="hidden sm:inline">Kirim</span>
+            <SendHorizontal className="h-4.5 w-4.5" />
           </button>
         </div>
       </form>
