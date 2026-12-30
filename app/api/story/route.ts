@@ -55,12 +55,65 @@ async function loadSessionMessages(sessionId: string) {
   }));
 }
 
+function normalizeLocation(location: string | null | undefined) {
+  return (location ?? "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Sesi story terakhir yang punya isi, atau null. */
 async function latestStorySession(character: AiCharacter) {
   const sessionId = await getMostActiveSessionId("story", character.id);
   if (!sessionId) return null;
-  const messages = await loadSessionMessages(sessionId);
-  return { sessionId, messages };
+  const [messages, meta] = await Promise.all([
+    loadSessionMessages(sessionId),
+    pool.query(
+      `select s.story_location,
+              coalesce(max(m.created_at), s.created_at) as updated_at
+       from sessions s
+       left join messages m on m.session_id = s.id
+       where s.id = $1
+       group by s.id`,
+      [sessionId]
+    ),
+  ]);
+  return {
+    sessionId,
+    messages,
+    location: (meta.rows[0]?.story_location as string | null) ?? null,
+    updatedAt: meta.rows[0]?.updated_at
+      ? new Date(meta.rows[0].updated_at).toISOString()
+      : null,
+  };
+}
+
+/**
+ * Karakter dianggap sudah berpindah dari sesi story terakhir kalau
+ * lokasi dunia kedaluwarsa, atau lokasi dunia yang masih berlaku
+ * berbeda dari lokasi sesi itu. Lokasi bisa berubah lewat chat,
+ * jadi kedaluwarsa 75 menit bukan satu satunya tanda perpindahan.
+ * Sesi lama yang belum punya lokasi tersimpan juga dianggap
+ * berpindah kalau lokasi dunia diberitahu lewat chat sesudah
+ * aktivitas terakhir sesi itu.
+ */
+function hasMovedFromLatestSession(
+  world: Awaited<ReturnType<typeof getWorldState>>,
+  latest: Awaited<ReturnType<typeof latestStorySession>>
+) {
+  if (!latest || latest.messages.length === 0) return false;
+  if (world.expired) return true;
+  if (!world.known || !world.location) return false;
+  if (latest.location) {
+    return normalizeLocation(latest.location) !== normalizeLocation(world.location);
+  }
+  return Boolean(
+    world.source === "chat" &&
+      world.since &&
+      latest.updatedAt &&
+      new Date(world.since).getTime() > new Date(latest.updatedAt).getTime()
+  );
 }
 
 /** Sesi story tertentu milik persona ini, untuk membuka arsip. */
@@ -100,7 +153,8 @@ export async function GET(req: Request) {
       activeSessionId: latest?.sessionId ?? null,
       messages: viewed?.messages ?? [],
       archive,
-      moved: Boolean(world.expired && latest && latest.messages.length > 0),
+      moved: hasMovedFromLatestSession(world, latest),
+      movedFrom: latest?.location ?? world.previousLocation,
       world,
       character,
     });
@@ -148,13 +202,12 @@ export async function POST(req: Request) {
         : null;
     let world = await getWorldState(character.id);
     const latest = await latestStorySession(character);
-    const moved = Boolean(
-      world.expired && latest && latest.messages.length > 0
-    );
+    const moved = hasMovedFromLatestSession(world, latest);
 
-    // Sudah lewat masa berlaku lokasi: karakter sudah berpindah.
-    // Jangan diam diam menumpuk pembuka baru ke sesi lama, minta
-    // user memilih melanjutkan sesi lama atau membuat sesi baru.
+    // Karakter sudah berpindah, entah karena lokasi kedaluwarsa atau
+    // karena lokasi dunia berubah lewat chat. Jangan diam diam
+    // menumpuk pembuka baru ke sesi lama, minta user memilih
+    // melanjutkan sesi lama atau membuat sesi baru.
     if (start && moved && !choice) {
       const archive = await listStoryArchive(
         character.id,
@@ -163,6 +216,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         needsChoice: true,
         moved: true,
+        movedFrom: latest?.location ?? world.previousLocation,
         sessionId: latest?.sessionId ?? null,
         activeSessionId: latest?.sessionId ?? null,
         messages: latest?.messages ?? [],
@@ -201,8 +255,12 @@ export async function POST(req: Request) {
         character.id
       );
       messages = [];
-      if (choice === "new") {
-        // Lokasi lama sudah tidak berlaku, narrator memilih yang baru.
+      if (choice === "new" && !world.known) {
+        // Lokasi lama kedaluwarsa dan belum ada lokasi baru yang
+        // diketahui, narrator memilih tempat pertemuan yang baru.
+        // Kalau lokasi dunia masih berlaku dan berbeda dari sesi
+        // lama, lokasi itu dipertahankan: sesi baru dibuka di
+        // tempat karakter sekarang, bukan tempat sesi lama.
         world = { ...world, known: false, location: null };
       }
     } else if (requestedSessionId) {
@@ -368,6 +426,17 @@ export async function POST(req: Request) {
     } else if (world.known) {
       await touchWorldState(character.id, summary);
       world = await getWorldState(character.id);
+      // Model kadang tidak mengirim penanda lokasi. Sesi ini tetap
+      // dicatat berada di lokasi dunia yang berlaku, supaya
+      // perbandingan lokasi pada kunjungan berikutnya akurat.
+      if (world.location) {
+        await pool
+          .query(`update sessions set story_location = $2 where id = $1`, [
+            sessionId,
+            world.location,
+          ])
+          .catch(() => null);
+      }
     }
 
     // Satu event story selesai: user beraksi dan persona membalas.

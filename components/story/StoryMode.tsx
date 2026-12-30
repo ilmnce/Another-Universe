@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, FolderOpen, MapPin, SendHorizonal, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, ChevronRight, FolderOpen, MapPin, SendHorizonal, X } from "lucide-react";
 
 interface StoryMessage {
   id?: string;
@@ -51,7 +51,9 @@ export function StoryMode({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [archive, setArchive] = useState<ArchiveDay[]>([]);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
   const [needsChoice, setNeedsChoice] = useState(false);
+  const [movedFrom, setMovedFrom] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const startedRef = useRef(false);
@@ -71,6 +73,7 @@ export function StoryMode({
         if (data.sessionId) setSessionId(data.sessionId);
         if (Array.isArray(data.archive)) setArchive(data.archive);
         if (data.needsChoice) setNeedsChoice(true);
+        if (typeof data.movedFrom === "string") setMovedFrom(data.movedFrom);
         if (Array.isArray(data.messages)) {
           setMessages(data.messages);
         } else if (data.reply) {
@@ -170,6 +173,22 @@ export function StoryMode({
     } finally {
       setLoading(false);
     }
+  }
+
+  function isDayExpanded(day: ArchiveDay, index: number) {
+    return expandedDays[day.dateKey] ?? index === 0;
+  }
+
+  function sessionTitle(session: ArchiveSession) {
+    const time = new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(session.createdAt));
+    return session.location
+      ? `${session.location}, ${time} WIB`
+      : `Lokasi tidak diketahui, ${time} WIB`;
   }
 
   return (
@@ -301,14 +320,32 @@ export function StoryMode({
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
-              {archive.map((day) => (
+              {archive.map((day, dayIndex) => (
                 <section key={day.dateKey} className="mb-4">
-                  <h3 className="au-mono-label flex items-center gap-1.5 px-1 text-[10px] text-zinc-400">
-                    <FolderOpen className="h-3.5 w-3.5" />
+                  <button
+                    type="button"
+                    aria-expanded={isDayExpanded(day, dayIndex)}
+                    onClick={() =>
+                      setExpandedDays((prev) => ({
+                        ...prev,
+                        [day.dateKey]: !isDayExpanded(day, dayIndex),
+                      }))
+                    }
+                    className="au-mono-label flex w-full items-center gap-1.5 rounded-[8px] px-1 py-1 text-left text-[10px] text-zinc-300 transition hover:bg-white/[0.05] hover:text-white"
+                  >
+                    {isDayExpanded(day, dayIndex) ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0" />
                     {day.label}
                     <span className="text-zinc-600">{day.dateKey}</span>
-                  </h3>
-                  {day.sessions.length === 0 ? (
+                    <span className="ml-auto text-zinc-600">
+                      {day.sessions.length} sesi
+                    </span>
+                  </button>
+                  {!isDayExpanded(day, dayIndex) ? null : day.sessions.length === 0 ? (
                     <p className="mt-1.5 rounded-[10px] border border-dashed border-white/10 px-3 py-2.5 text-xs text-zinc-600">
                       Tidak ada sesi story hari ini.
                     </p>
@@ -327,7 +364,7 @@ export function StoryMode({
                         >
                           <span className="flex items-center justify-between gap-2">
                             <span className="truncate text-[13px] font-semibold text-zinc-50">
-                              {session.location ?? "Story Mode"}
+                              {sessionTitle(session)}
                             </span>
                             {session.isActive ? (
                               <span className="shrink-0 rounded-full bg-zinc-50 px-2 py-0.5 text-[10px] font-bold text-zinc-950">
@@ -340,13 +377,7 @@ export function StoryMode({
                             ) : null}
                           </span>
                           <span className="mt-0.5 block text-[11px] text-zinc-500">
-                            {new Intl.DateTimeFormat("id-ID", {
-                              timeZone: "Asia/Jakarta",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              hour12: false,
-                            }).format(new Date(session.createdAt))}{" "}
-                            WIB · {session.messageCount} pesan
+                            {session.messageCount} pesan
                           </span>
                           {session.preview ? (
                             <span className="mt-1 line-clamp-2 block text-xs leading-5 text-zinc-400">
@@ -386,8 +417,11 @@ export function StoryMode({
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-zinc-400">
               {personaName} sudah berpindah dari sebelumnya
-              {world?.previousLocation
-                ? `, terakhir kalian bertemu di ${world.previousLocation}`
+              {movedFrom ?? world?.previousLocation
+                ? `, terakhir kalian bertemu di ${movedFrom ?? world?.previousLocation}`
+                : ""}
+              {world?.known && world.location
+                ? `, sekarang dia di ${world.location}`
                 : ""}
               . Mau melanjutkan sesi lama, atau buat sesi baru di tempat
               dia sekarang?
