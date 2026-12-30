@@ -1,5 +1,11 @@
 ![Another Universe](public/banner.svg)
 
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-000000?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Supabase](https://img.shields.io/badge/Supabase-Postgres-000000?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)
+[![Vercel](https://img.shields.io/badge/Vercel-production-000000?style=flat-square&logo=vercel&logoColor=white)](https://another-universe.vercel.app)
+[![Production](https://img.shields.io/website?url=https%3A%2F%2Fanother-universe.vercel.app&label=production&style=flat-square&labelColor=000000&color=333333)](https://another-universe.vercel.app)
+
 # Another Universe
 
 Aplikasi komunikasi AI. Di sini "teman" adalah teman AI: kamu bisa
