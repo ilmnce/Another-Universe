@@ -39,6 +39,98 @@ Kamu dan user sekarang berinteraksi langsung di dunia alternatif Another Univers
 - Panjang wajar 2 sampai 5 paragraf pendek. Narrator dan persona tidak pernah menulis tindakan, dialog, pikiran, perasaan, atau keputusan user, itu wilayah MC sepenuhnya. Narrator boleh menetapkan tempat pertemuan, tapi tidak mendeskripsikan MC sedang melakukan apa, duduk di mana, atau bereaksi bagaimana. Berhenti di titik yang memberi user ruang bertindak.
 - Tetap jadi dirimu dengan personalitas, mood, dan hubungan kalian.`;
 
+/**
+ * Kepala internal konvo Omni Director per sesi story.
+ *
+ * Mengikuti alur implementasi Ryel: konvo baru dibuka dengan satu
+ * request aktivasi berisi prompt Omni Director saja, model membalas
+ * singkat bahwa direktor aktif, lalu pesan berikutnya adalah format
+ * konteks cerita dan model membalas narasi pembuka. Sesudah itu
+ * percakapan lanjut di konvo yang sama tanpa aktivasi ulang dan
+ * tanpa format konteks penuh yang dikirim ulang sebagai pesan baru.
+ *
+ * Balasan aktivasi dan format konteks awal disimpan sebagai giliran
+ * internal sesi di database. Keduanya tidak pernah dikembalikan ke
+ * client dan tidak disimpan sebagai pesan story yang terlihat.
+ * Karena API provider tidak menyimpan sesi percakapan, kepala
+ * internal ini tetap dibawa sebagai awal riwayat pada tiap request
+ * lanjutan, itu batas provider, bukan aktivasi ulang.
+ */
+let omniColumnsEnsured: Promise<void> | null = null;
+
+function ensureOmniColumns(): Promise<void> {
+  if (!omniColumnsEnsured) {
+    omniColumnsEnsured = (async () => {
+      await pool.query(
+        `alter table sessions add column if not exists omni_activation_reply text`
+      );
+      await pool.query(
+        `alter table sessions add column if not exists omni_context_format text`
+      );
+      await pool.query(
+        `alter table sessions add column if not exists omni_activated_at timestamptz`
+      );
+    })().catch((err) => {
+      omniColumnsEnsured = null;
+      throw err;
+    });
+  }
+  return omniColumnsEnsured;
+}
+
+interface OmniHead {
+  activationReply: string | null;
+  contextFormat: string | null;
+}
+
+async function loadOmniHead(sessionId: string): Promise<OmniHead> {
+  await ensureOmniColumns();
+  const res = await pool.query(
+    `select omni_activation_reply, omni_context_format
+     from sessions where id = $1`,
+    [sessionId]
+  );
+  return {
+    activationReply: res.rows[0]?.omni_activation_reply ?? null,
+    contextFormat: res.rows[0]?.omni_context_format ?? null,
+  };
+}
+
+async function saveOmniHead(
+  sessionId: string,
+  activationReply: string,
+  contextFormat: string
+) {
+  await ensureOmniColumns();
+  await pool.query(
+    `update sessions
+     set omni_activation_reply = $2,
+         omni_context_format = $3,
+         omni_activated_at = coalesce(omni_activated_at, now())
+     where id = $1`,
+    [sessionId, activationReply, contextFormat]
+  );
+}
+
+/**
+ * Tahap aktivasi: satu request berisi prompt Omni Director saja,
+ * persis pesan pertama konvo baru. Balasan singkat model ditangkap
+ * sebagai giliran internal, tidak ditampilkan ke user.
+ */
+async function activateOmniDirector(): Promise<string> {
+  const result = await ai.models.generateContent({
+    model: LLM_MODEL,
+    contents: [
+      { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
+    ],
+    config: { temperature: 0.2 },
+  });
+  const reply = result.text?.trim();
+  return reply
+    ? reply.slice(0, 1000)
+    : "Omni-Director Active. All modules online. Awaiting scenario.";
+}
+
 async function loadSessionMessages(sessionId: string) {
   const res = await pool.query(
     `select id, role, content, created_at from (
@@ -300,6 +392,17 @@ export async function POST(req: Request) {
       });
     }
 
+    // Sesi yang belum punya pesan terlihat adalah konvo baru:
+    // aktivasi Omni Director sekali di awal, sebelum pesan user
+    // disimpan, supaya kegagalan aktivasi bisa dicoba ulang bersih.
+    // Sesi lama yang dilanjutkan dari arsip tidak aktivasi ulang.
+    const isFreshConversation = messages.length === 0;
+    const omniHead = await loadOmniHead(sessionId);
+    let activationReply = omniHead.activationReply;
+    if (isFreshConversation && !activationReply) {
+      activationReply = await activateOmniDirector();
+    }
+
     let userMessageId: string | null = null;
     if (message) {
       const inserted = await pool.query(
@@ -309,6 +412,9 @@ export async function POST(req: Request) {
       userMessageId = String(inserted.rows[0].id);
     }
 
+    // Riwayat yang terlihat user saja. Kepala internal aktivasi dan
+    // format konteks awal ditambahkan terpisah di bawah, tidak
+    // pernah masuk daftar pesan yang ditampilkan.
     const history = [
       ...messages.slice(-20).map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
@@ -316,82 +422,90 @@ export async function POST(req: Request) {
       })),
       ...(message
         ? [{ role: "user", parts: [{ text: message }] }]
-        : [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: world.known
-                    ? `[Story Mode dimulai. Narrator membuka duluan di ${world.location}, lokasi terakhir yang masih berlaku. Tetapkan bahwa kalian bertemu di tempat itu, hadirkan suasananya, lalu persona menyapa atau bereaksi sesuai personalitasnya. Jangan menulis tindakan atau dialog MC.]`
-                    : "[Story Mode dimulai. Narrator membuka duluan: pilih tempat kalian bertemu yang masuk akal sesuai jam, personalitas, dan hubungan kalian, nyatakan tempat itu jelas di pembuka, hadirkan suasananya, lalu persona bereaksi saat menyadari kehadiran MC. Jangan menulis tindakan atau dialog MC.]",
-                },
-              ],
-            },
-          ]),
+        : []),
     ];
 
-    const [relState, userContext, timeContext, memoryContext, transcriptContext, mcContext, previousStorySummary, medianContext] =
-      await Promise.all([
-        getRelationshipState(),
-        getUserMemoryContext(),
-        buildTimeContext(null),
-        getPersonaMemoryContext(character.id),
-        getTranscriptContext(character.id, message),
-        getMcContextFromCookies(),
-        // Sesi baru tetap membawa ingatan sesi story sebelumnya,
-        // supaya Omni Director tahu memori tanpa melanjutkan adegan lama.
-        messages.length === 0
-          ? getPreviousStorySummary(character.id, sessionId)
-          : Promise.resolve(""),
-        getPersonalityMedianContext(character.id),
-      ]);
+    const [relState, timeContext] = await Promise.all([
+      getRelationshipState(),
+      buildTimeContext(null),
+    ]);
 
-    // Alur dua tahap dalam satu panggilan model:
-    // 1. Aktivasi Omni Director, internal server. Balasan aktivasi
-    //    disisipkan sebagai giliran model di konteks saja, tidak
-    //    disimpan dan tidak pernah ditampilkan ke user.
-    // 2. Prompt format konteks Story Mode, lalu riwayat dan giliran
-    //    saat ini. Output tahap inilah narrator yang dilihat user.
-    const contextFormat = [
-      "[Format Konteks Story Mode]",
-      `[Karakter]\n${buildCharacterPrompt(character)}${character.id === "laura" ? userContext : ""}`,
-      mcContext ? `[Profil User atau MC]${mcContext}` : "",
-      `[Waktu]\n${timeContext}`,
-      `[Hubungan]\n${buildRelationshipContext(relState)}`,
-      `[Lokasi]\n${buildStoryWorldContext(world)}`,
-      memoryContext ? `[Memori Relevan]${memoryContext}` : "",
-      previousStorySummary
-        ? `[Memori Sesi Sebelumnya]${previousStorySummary}`
-        : "",
-      medianContext ? `[Median Personalitas]${medianContext}` : "",
-      transcriptContext ? `[Transcript Relevan]${transcriptContext}` : "",
-      start && !message
-        ? "Generate skenario pembuka dari konteks di atas. Hasilnya adalah narasi narrator pembuka yang menetapkan kalian bertemu di mana, bukan teks aktivasi."
-        : "Lanjutkan story dari konteks dan riwayat di bawah ini sebagai narrator dan persona, bukan teks aktivasi.",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    let contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+    let systemInstruction = STORY_INSTRUCTION;
+
+    if (isFreshConversation) {
+      // Pesan kedua konvo baru: format konteks cerita. Isinya data
+      // karakter dan cerita, outputnya narasi pembuka narrator.
+      const [userContext, memoryContext, transcriptContext, mcContext, previousStorySummary, medianContext] =
+        await Promise.all([
+          getUserMemoryContext(),
+          getPersonaMemoryContext(character.id),
+          getTranscriptContext(character.id, message),
+          getMcContextFromCookies(),
+          // Sesi baru tetap membawa ingatan sesi story sebelumnya,
+          // supaya Omni Director tahu memori tanpa melanjutkan
+          // adegan lama.
+          getPreviousStorySummary(character.id, sessionId),
+          getPersonalityMedianContext(character.id),
+        ]);
+      const contextFormat = [
+        "[Format Konteks Story Mode]",
+        `[Karakter]\n${buildCharacterPrompt(character)}${character.id === "laura" ? userContext : ""}`,
+        mcContext ? `[Profil User atau MC]${mcContext}` : "",
+        `[Waktu]\n${timeContext}`,
+        `[Hubungan]\n${buildRelationshipContext(relState)}`,
+        `[Lokasi]\n${buildStoryWorldContext(world)}`,
+        memoryContext ? `[Memori Relevan]${memoryContext}` : "",
+        previousStorySummary
+          ? `[Memori Sesi Sebelumnya]${previousStorySummary}`
+          : "",
+        medianContext ? `[Median Personalitas]${medianContext}` : "",
+        transcriptContext ? `[Transcript Relevan]${transcriptContext}` : "",
+        message
+          ? "Mulai story dari konteks di atas, lalu tanggapi aksi atau ucapan pertama user sesudah format ini sebagai narrator dan persona. Jangan menulis tindakan atau dialog MC, dan jangan tampilkan teks aktivasi."
+          : world.known
+            ? `Generate skenario pembuka dari konteks di atas. Narrator membuka duluan di ${world.location}, lokasi terakhir yang masih berlaku: tetapkan kalian bertemu di tempat itu, hadirkan suasananya, lalu persona menyapa atau bereaksi sesuai personalitasnya. Hasilnya narasi narrator pembuka, bukan teks aktivasi. Jangan menulis tindakan atau dialog MC.`
+            : "Generate skenario pembuka dari konteks di atas. Narrator membuka duluan: pilih tempat kalian bertemu yang masuk akal sesuai jam, personalitas, dan hubungan kalian, nyatakan tempat itu jelas di pembuka, hadirkan suasananya, lalu persona bereaksi saat menyadari kehadiran MC. Hasilnya narasi narrator pembuka, bukan teks aktivasi. Jangan menulis tindakan atau dialog MC.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      // Simpan kepala internal sebelum request pembuka, supaya
+      // percobaan ulang tidak aktivasi lagi.
+      await saveOmniHead(sessionId, activationReply ?? "", contextFormat);
+      contents = [
+        { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
+        { role: "model", parts: [{ text: activationReply ?? "" }] },
+        { role: "user", parts: [{ text: contextFormat }] },
+        ...history,
+      ];
+    } else if (omniHead.activationReply && omniHead.contextFormat) {
+      // Lanjutan konvo yang sama: tanpa request aktivasi baru dan
+      // tanpa format konteks penuh sebagai pesan baru. Kepala
+      // internal awal tetap menjadi awal riwayat yang dibawa ke
+      // model karena API provider tidak menyimpan sesi, ditambah
+      // konteks dunia ringkas yang berubah, waktu dan lokasi.
+      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      contents = [
+        { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
+        { role: "model", parts: [{ text: omniHead.activationReply }] },
+        { role: "user", parts: [{ text: omniHead.contextFormat }] },
+        ...history,
+      ];
+    } else {
+      // Sesi lama dari sebelum kepala internal ada, dilanjutkan dari
+      // arsip: tidak aktivasi ulang. Aturan Omni Director dibawa
+      // sebagai instruksi server dan konteks berjalan ringkas,
+      // percakapan lanjut dari riwayat sesi itu.
+      systemInstruction = `${OMNI_DIRECTOR_PROMPT}\n\n${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      contents = history;
+    }
 
     const result = await ai.models.generateContent({
       model: LLM_MODEL,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: `${OMNI_DIRECTOR_PROMPT}\n\n[AKTIVASI INTERNAL SERVER]\nProtokol di atas sekarang aktif untuk sesi Story Mode ini. Tahap aktivasi ini internal, jangan tampilkan teks aktivasi apa pun ke user. Langsung lanjut ke format konteks berikutnya dan hasilkan narasi dari sana.`,
-            },
-          ],
-        },
-        {
-          role: "model",
-          parts: [{ text: "Omni-Director Active. Awaiting scenario." }],
-        },
-        { role: "user", parts: [{ text: contextFormat }] },
-        ...history,
-      ],
+      contents,
       config: {
-        systemInstruction: STORY_INSTRUCTION,
+        systemInstruction,
         temperature: 0.9,
       },
     });
