@@ -11,8 +11,12 @@ export type Message = {
 };
 
 export type RelationshipBadge = {
-  closeness: number;
+  closeness: number | null;
   mood: string;
+  moodLabel?: string;
+  relationshipLabel?: string;
+  moodProfileLabel?: string;
+  unknowable?: boolean;
 };
 
 /** Satu baris riwayat yang siap dirender, lengkap dengan info pemisah hari. */

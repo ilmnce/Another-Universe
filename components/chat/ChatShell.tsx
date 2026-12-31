@@ -9,8 +9,9 @@ interface ChatShellProps {
   children: ReactNode;
   personaName?: string;
   personaSlug?: string;
+  personaAvatarUrl?: string | null;
   sessionId?: string | null;
-  relationship?: { closeness: number; mood: string } | null;
+  relationship?: { closeness: number | null; mood: string; moodLabel?: string; relationshipLabel?: string; moodProfileLabel?: string; unknowable?: boolean } | null;
   onReset?: () => void;
   onSelectSession?: (id: string) => void;
   onNewSession?: () => void;
@@ -25,6 +26,7 @@ export function ChatShell({
   children,
   personaName,
   personaSlug,
+  personaAvatarUrl,
   sessionId,
   relationship,
   onReset,
@@ -95,6 +97,7 @@ export function ChatShell({
         <ChatHeader
           personaName={personaName}
           personaSlug={personaSlug}
+          personaAvatarUrl={personaAvatarUrl}
           relationship={relationship}
           presenceLabel={presenceLabel}
           presenceOnline={presenceOnline}
@@ -109,6 +112,7 @@ export function ChatShell({
       {/* Desktop Right Inspector */}
       <aside className="hidden xl:flex xl:w-80 xl:flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur-md">
         <InspectorPanel
+          personaSlug={personaSlug}
           sessionId={sessionId}
           relationship={relationship}
           refreshKey={refreshKey}
@@ -124,6 +128,7 @@ export function ChatShell({
           />
           <aside className="relative z-50 flex w-80 max-w-[85vw] flex-col border-l border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[0_0_32px_var(--accent-glow)]">
             <InspectorPanel
+              personaSlug={personaSlug}
               sessionId={sessionId}
               relationship={relationship}
               refreshKey={refreshKey}

@@ -218,16 +218,14 @@ export async function POST(req: Request) {
       }
     }
 
-    // Dynamic status: saat Laura offline, pesan tetap tersimpan dan
+    // Dynamic status: saat persona offline, pesan tetap tersimpan dan
     // masuk antrean. Balasan dibuat nanti saat dia online lagi (client
     // memicu mode retry) atau saat user menekan "Balas sekarang",
     // yang juga lewat mode retry dan memaksa status online.
-    if (character.id !== "laura") {
-      // Persona baru belum punya jadwal kehadiran sendiri.
-    } else if (existingRetry) {
-      await forcePresence(user.id, "online", 20).catch(() => null);
+    if (existingRetry) {
+      await forcePresence(user.id, "online", 20, character.id).catch(() => null);
     } else {
-      const presence = await getPresence(user.id);
+      const presence = await getPresence(user.id, character.id, character.rhythm);
       if (presence.status === "offline") {
         return Response.json(
           {
@@ -240,7 +238,7 @@ export async function POST(req: Request) {
       }
       // Lagi ngobrol: tahan status online sebentar supaya tidak
       // putus di tengah percakapan gara ganti blok jadwal.
-      await forcePresence(user.id, "online", 15).catch(() => null);
+      await forcePresence(user.id, "online", 15, character.id).catch(() => null);
     }
 
     // Pada retry, trigger pause tidak diterapkan ulang: pesan aslinya
@@ -325,7 +323,7 @@ export async function POST(req: Request) {
 
     const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, mcContext, medianContext] =
       await Promise.all([
-      getRelationshipState(user.id, character.id),
+      getRelationshipState(user.id, character.id, character),
       getUserMemoryContext(user.id),
       getSessionSummary(user.id, sessionId),
         getWorldState(user.id, character.id),
@@ -418,6 +416,9 @@ export async function POST(req: Request) {
           lastInteractionAt: relState.lastInteractionAt,
           closeness: relState.closeness,
           mood: relState.mood,
+          character,
+          mode: "chat",
+          state: relState,
         });
         resolveReply(joinedReply);
       },

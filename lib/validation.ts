@@ -34,6 +34,15 @@ const STORAGE_FILENAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export function isSafeStoragePath(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const segments = value.split("/");
+  // Foto chat: "<sessionId>/<file>". Foto profil teman AI:
+  // "avatars/<userId>/<file>".
+  if (segments.length === 3 && segments[0] === "avatars") {
+    return (
+      isUuid(segments[1]) &&
+      STORAGE_FILENAME_RE.test(segments[2]) &&
+      !segments[2].includes("..")
+    );
+  }
   if (segments.length !== 2) return false;
   const [folder, filename] = segments;
   return (

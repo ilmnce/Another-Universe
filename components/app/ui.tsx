@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Bot, Plus } from "lucide-react";
 import Link from "next/link";
 import type { AiFriend } from "@/lib/ai-friends";
+import { formatChatListTime } from "@/lib/time";
 
 export function ScreenShell({
   eyebrow,
@@ -94,21 +95,5 @@ export function EmptyFriendSlot() {
 }
 
 export function formatTime(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const sameDay = date.toDateString() === now.toDateString();
-  if (sameDay) {
-    return date.toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "Asia/Jakarta",
-    });
-  }
-  return date.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    timeZone: "Asia/Jakarta",
-  });
+  return formatChatListTime(iso);
 }

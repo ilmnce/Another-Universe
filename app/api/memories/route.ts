@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dateKeyFromDbDay } from "@/lib/time";
 import { pool } from "@/lib/db";
 import { getCurrentUser } from "@/lib/current-user";
 import { ensureCharacterTables } from "@/lib/characters";
@@ -43,8 +44,8 @@ export async function GET(req: NextRequest) {
 
     const memories = [
       ...daily.rows.map((r) => ({
-        category: `memori harian ${new Date(r.day).toISOString().slice(0, 10)}`,
-        key: `${r.persona_id}-${new Date(r.day).toISOString().slice(0, 10)}`,
+        category: `memori harian ${dateKeyFromDbDay(r.day)}`,
+        key: `${r.persona_id}-${dateKeyFromDbDay(r.day)}`,
         content: r.summary,
       })),
       ...facts.rows.map((r) => ({

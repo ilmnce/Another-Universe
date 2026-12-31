@@ -478,7 +478,7 @@ export async function POST(req: Request) {
     ];
 
     const [relState, timeContext] = await Promise.all([
-      getRelationshipState(user.id, character.id),
+      getRelationshipState(user.id, character.id, character),
       buildTimeContext(user.id, null),
     ]);
 
@@ -564,7 +564,7 @@ export async function POST(req: Request) {
         const continued = await createResponse({
           input: message,
           previousResponseId: omniHead.lastResponseId,
-          instructions: `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`,
+          instructions: `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildRelationshipContext(relState)}\n${buildStoryWorldContext(world)}`,
           temperature: 0.9,
         });
         persistentText = continued.text;
@@ -572,7 +572,7 @@ export async function POST(req: Request) {
       } catch {
         persistentText = null;
       }
-      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildRelationshipContext(relState)}\n${buildStoryWorldContext(world)}`;
       contents = [
         { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
         { role: "model", parts: [{ text: omniHead.activationReply ?? "" }] },
@@ -585,7 +585,7 @@ export async function POST(req: Request) {
       // internal awal tetap menjadi awal riwayat yang dibawa ke
       // model karena API provider tidak menyimpan sesi, ditambah
       // konteks dunia ringkas yang berubah, waktu dan lokasi.
-      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      systemInstruction = `${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildRelationshipContext(relState)}\n${buildStoryWorldContext(world)}`;
       contents = [
         { role: "user", parts: [{ text: OMNI_DIRECTOR_PROMPT }] },
         { role: "model", parts: [{ text: omniHead.activationReply }] },
@@ -597,7 +597,7 @@ export async function POST(req: Request) {
       // arsip: tidak aktivasi ulang. Aturan Omni Director dibawa
       // sebagai instruksi server dan konteks berjalan ringkas,
       // percakapan lanjut dari riwayat sesi itu.
-      systemInstruction = `${OMNI_DIRECTOR_PROMPT}\n\n${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildStoryWorldContext(world)}`;
+      systemInstruction = `${OMNI_DIRECTOR_PROMPT}\n\n${STORY_INSTRUCTION}\n\n[Konteks Berjalan]\n${timeContext}\n${buildRelationshipContext(relState)}\n${buildStoryWorldContext(world)}`;
       contents = history;
     }
 
@@ -668,13 +668,16 @@ export async function POST(req: Request) {
       await unlockCharacterChat(user.id, character.id).catch(() => null);
       character.chatUnlocked = true;
     }
-    await forcePresence(user.id, "online", 20).catch(() => null);
+    await forcePresence(user.id, "online", 20, character.id).catch(() => null);
     await updateRelationshipAfterTurn(user.id, character.id, {
       userText: message || "[Masuk Story Mode]",
       hasImage: false,
       lastInteractionAt: relState.lastInteractionAt,
       closeness: relState.closeness,
       mood: relState.mood,
+      character,
+      mode: "story",
+      state: relState,
     }).catch(() => null);
 
     const archive = await listStoryArchive(user.id, character.id, sessionId);

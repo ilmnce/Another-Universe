@@ -110,14 +110,14 @@ export function PushToggle() {
 
   const label =
     state === "on"
-      ? "Notifikasi Laura aktif"
+      ? "Notifikasi aktif"
       : state === "denied"
         ? "Notifikasi diblokir browser"
         : state === "unconfigured"
           ? "Push belum dikonfigurasi"
           : state === "busy"
             ? "Sebentar..."
-            : "Aktifkan notifikasi Laura";
+            : "Aktifkan notifikasi";
 
   return (
     <button

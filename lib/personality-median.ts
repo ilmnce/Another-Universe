@@ -147,12 +147,13 @@ function measureMessage(content: string): MessagePatterns {
 }
 
 async function loadStored(
+  userId: string,
   personaId: string
 ): Promise<PersonalityMedian | null> {
   const res = await pool.query(
     `select sample_count, metrics, updated_at
-     from persona_personality_median where persona_id = $1`,
-    [personaId]
+     from persona_personality_median where user_id = $2 and persona_id = $1`,
+    [personaId, userId]
   );
   const row = res.rows[0];
   if (!row) return null;
@@ -171,18 +172,19 @@ async function loadStored(
 }
 
 async function computeAndStore(
+  userId: string,
   personaId: string
 ): Promise<PersonalityMedian | null> {
   const res = await pool.query(
     `select m.content
      from messages m
      join sessions s on s.id = m.session_id
-     where coalesce(s.persona_id, 'laura') = $1
+     where s.user_id = $3 and coalesce(s.persona_id, 'laura') = $1
        and m.role = 'assistant'
        and length(m.content) > 0
      order by m.id desc
      limit $2`,
-    [personaId, MAX_LOG_MESSAGES]
+    [personaId, MAX_LOG_MESSAGES, userId]
   );
   const contents = res.rows.map((r) => String(r.content));
   if (contents.length < MIN_SAMPLES) return null;
@@ -200,9 +202,9 @@ async function computeAndStore(
   };
   await pool.query(
     `insert into persona_personality_median
-       (persona_id, sample_count, metrics, updated_at)
-     values ($1, $2, $3::jsonb, now())
-     on conflict (persona_id) do update set
+       (persona_id, sample_count, metrics, updated_at, user_id)
+     values ($1, $2, $3::jsonb, now(), $4)
+     on conflict (user_id, persona_id) do update set
        sample_count = excluded.sample_count,
        metrics = excluded.metrics,
        updated_at = now()`,
@@ -218,6 +220,7 @@ async function computeAndStore(
         formality: result.formality,
         closeness: result.closeness,
       }),
+      userId,
     ]
   );
   return result;
@@ -229,18 +232,19 @@ async function computeAndStore(
  * Log yang masih sedikit menghasilkan null, lapisan tidak dipakai.
  */
 export async function getPersonalityMedian(
+  userId: string,
   personaId: string
 ): Promise<PersonalityMedian | null> {
   try {
     await ensureMedianTable();
-    const stored = await loadStored(personaId);
+    const stored = await loadStored(userId, personaId);
     const countRes = await pool.query(
       `select count(*)::int as total
        from messages m
        join sessions s on s.id = m.session_id
-       where coalesce(s.persona_id, 'laura') = $1
+       where s.user_id = $2 and coalesce(s.persona_id, 'laura') = $1
          and m.role = 'assistant'`,
-      [personaId]
+      [personaId, userId]
     );
     const total = countRes.rows[0]?.total ?? 0;
     if (total < MIN_SAMPLES) return null;
@@ -249,7 +253,7 @@ export async function getPersonalityMedian(
       total - stored.sampleCount >= REFRESH_AFTER_NEW ||
       Date.now() - new Date(stored.updatedAt).getTime() > 86_400_000;
     if (stale) {
-      return (await computeAndStore(personaId)) ?? stored;
+      return (await computeAndStore(userId, personaId)) ?? stored;
     }
     return stored;
   } catch (err) {
@@ -266,9 +270,10 @@ function level(score: number): string {
 
 /** Ringkasan median untuk disuntikkan ke prompt chat dan story. */
 export async function getPersonalityMedianContext(
+  userId: string,
   personaId: string
 ): Promise<string> {
-  const medianResult = await getPersonalityMedian(personaId);
+  const medianResult = await getPersonalityMedian(userId, personaId);
   if (!medianResult) return "";
   return `\n\n[Lapisan Median Personalitas dari Log]
 Arah umum karaktermu dari ${medianResult.sampleCount} balasan terakhir di log chat dan story, dihitung server sebagai median supaya stabil. Ini lapisan pendukung saja, personalitas dasar di atas tetap yang utama dan tidak ditimpa lapisan ini. Pakai sebagai kecenderungan umum, bukan aturan kaku, dan tetap bereaksi sesuai konteks saat ini.

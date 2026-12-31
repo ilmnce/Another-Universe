@@ -109,3 +109,60 @@ export async function downloadStorageImage(
     return null;
   }
 }
+
+/** Hapus berkas storage, untuk foto profil lama yang diganti atau dihapus. */
+export async function deleteStoragePath(storagePath: string): Promise<boolean> {
+  if (!isSafeStoragePath(storagePath)) return false;
+  const cfg = getSupabaseStorageConfig();
+  if (!cfg) return false;
+  signedUrlCache.delete(storagePath);
+  try {
+    const res = await fetch(
+      `${cfg.url}/storage/v1/object/${CHAT_IMAGES_BUCKET}/${encodeStoragePath(storagePath)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${cfg.serviceKey}`,
+          apikey: cfg.serviceKey,
+        },
+      }
+    );
+    return res.ok;
+  } catch (err) {
+    console.error("Failed to delete storage path:", err);
+    return false;
+  }
+}
+
+/** Unggah berkas gambar ke storage, kembalikan path-nya. */
+export async function uploadStorageImage(
+  storagePath: string,
+  mimeType: string,
+  buffer: Buffer
+): Promise<boolean> {
+  if (!isSafeStoragePath(storagePath)) return false;
+  const cfg = getSupabaseStorageConfig();
+  if (!cfg) return false;
+  try {
+    const res = await fetch(
+      `${cfg.url}/storage/v1/object/${CHAT_IMAGES_BUCKET}/${encodeStoragePath(storagePath)}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${cfg.serviceKey}`,
+          apikey: cfg.serviceKey,
+          "Content-Type": mimeType,
+          "x-upsert": "false",
+        },
+        body: new Uint8Array(buffer),
+      }
+    );
+    if (!res.ok) {
+      console.error("Supabase upload error:", await res.text().catch(() => ""));
+    }
+    return res.ok;
+  } catch (err) {
+    console.error("Failed to upload storage image:", err);
+    return false;
+  }
+}

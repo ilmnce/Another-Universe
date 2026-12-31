@@ -7,6 +7,9 @@ import { formatDayDivider, formatTimeWib } from "@/lib/time";
 import type { VisibleItem } from "./types";
 
 type MessageListProps = {
+  personaName?: string;
+  personaSlug?: string;
+  personaAvatarUrl?: string | null;
   items: VisibleItem[];
   totalMessages: number;
   loading: boolean;
@@ -35,6 +38,9 @@ type MessageListProps = {
  * Semua state tinggal di page; komponen ini murni menampilkan.
  */
 export function MessageList({
+  personaName = "Laura",
+  personaSlug = "laura",
+  personaAvatarUrl = null,
   items,
   totalMessages,
   loading,
@@ -140,13 +146,21 @@ export function MessageList({
             >
               {msg.role === "assistant" &&
                 (lastInGroup ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src="/laura-avatar.jpg"
-                    alt=""
-                    aria-hidden
-                    className="mb-0.5 h-7 w-7 shrink-0 rounded-full object-cover grayscale ring-1 ring-white/30 shadow-[0_0_10px_rgba(255,255,255,0.16)]"
-                  />
+                  personaAvatarUrl || personaSlug === "laura" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={personaAvatarUrl || "/laura-avatar.jpg"}
+                      alt={personaName}
+                      className="mb-0.5 h-7 w-7 shrink-0 rounded-full object-cover grayscale ring-1 ring-white/30 shadow-[0_0_10px_rgba(255,255,255,0.16)]"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/5 text-[11px] font-bold text-zinc-100"
+                    >
+                      {personaName.charAt(0).toUpperCase()}
+                    </span>
+                  )
                 ) : (
                   <span className="w-7 shrink-0" aria-hidden />
                 ))}
@@ -202,7 +216,7 @@ export function MessageList({
                       <span
                         className="flex items-center gap-1.5 py-1.5"
                         role="status"
-                        aria-label="Laura sedang mengetik"
+                        aria-label={`${personaName} sedang mengetik`}
                       >
                         <span className="au-typing-dot" />
                         <span className="au-typing-dot" />

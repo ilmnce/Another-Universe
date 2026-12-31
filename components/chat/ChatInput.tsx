@@ -10,6 +10,7 @@ import {
 import { ImagePlus, SendHorizontal, X } from "lucide-react";
 
 type ChatInputProps = {
+  personaName?: string;
   input: string;
   onInputChange: (text: string) => void;
   pendingImage: string | null;
@@ -26,6 +27,7 @@ type ChatInputProps = {
  * state pesan tetap milik page.
  */
 export function ChatInput({
+  personaName = "Laura",
   input,
   onInputChange,
   pendingImage,
@@ -115,7 +117,7 @@ export function ChatInput({
           <textarea
             ref={textareaRef}
             rows={1}
-            enterKeyHint={isDesktopInput ? "enter" : "send"}
+            enterKeyHint="enter"
             value={input}
             onChange={(e) => {
               onInputChange(e.target.value);
@@ -134,7 +136,7 @@ export function ChatInput({
                 }
               }
             }}
-            placeholder="Tulis pesan ke Laura..."
+            placeholder={`Tulis pesan ke ${personaName}...`}
             className="max-h-32 min-h-10 flex-1 resize-none overflow-y-auto rounded-2xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-sm leading-relaxed text-zinc-50 placeholder:text-zinc-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition focus:border-white/40 focus:outline-none focus:ring-2 focus:ring-white/15"
           />
           <button

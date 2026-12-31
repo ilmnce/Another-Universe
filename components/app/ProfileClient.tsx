@@ -131,7 +131,7 @@ export function ProfileClient({
             {saved ? "Tersimpan" : editing ? "Tutup Editor" : "Edit Profile"}
           </button>
           <p className="au-mono-label mt-3 text-[9px] text-zinc-600">
-            {memoryCount} memori tersimpan bersama Laura
+            {memoryCount} memori tersimpan bersama teman AI kamu
           </p>
         </div>
 

@@ -101,3 +101,66 @@ export function formatNowWibLong(now: Date = new Date()): string {
     minute: "2-digit",
   });
 }
+
+/**
+ * Label waktu daftar Chats, selalu Asia/Jakarta UTC+7. Hari ini
+ * cukup jam, kemarin disebut kemarin, lebih lama tanggal. Ini
+ * menghindari campur hari perangkat atau server UTC dengan jam
+ * tampil WIB di sekitar tengah malam.
+ */
+export function formatChatListTime(
+  iso: string | null | undefined,
+  now: Date = new Date()
+): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const targetKey = getWibParts(date).dateKey;
+  const todayKey = getWibParts(now).dateKey;
+  const yesterdayKey = getWibParts(
+    new Date(now.getTime() - 86_400_000)
+  ).dateKey;
+  if (targetKey === todayKey) return formatTimeWib(iso);
+  if (targetKey === yesterdayKey) return `Kemarin ${formatTimeWib(iso)}`;
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: WIB_TIME_ZONE,
+    day: "numeric",
+    month: "short",
+  }).format(date);
+}
+
+/** Label terakhir online dengan konteks hari WIB bila bukan hari ini. */
+export function formatLastOnline(
+  iso: string,
+  now: Date = new Date()
+): string {
+  const targetKey = getWibParts(new Date(iso)).dateKey;
+  const todayKey = getWibParts(now).dateKey;
+  const yesterdayKey = getWibParts(
+    new Date(now.getTime() - 86_400_000)
+  ).dateKey;
+  if (targetKey === todayKey) return `Terakhir online ${formatTimeWib(iso)}`;
+  if (targetKey === yesterdayKey)
+    return `Terakhir online kemarin ${formatTimeWib(iso)}`;
+  const date = new Intl.DateTimeFormat("id-ID", {
+    timeZone: WIB_TIME_ZONE,
+    day: "numeric",
+    month: "short",
+  }).format(new Date(iso));
+  return `Terakhir online ${date} ${formatTimeWib(iso)}`;
+}
+
+/**
+ * Kunci tanggal dari kolom date database. Kolom date tidak punya
+ * zona, jadi jangan digeser lewat konversi zona apa pun.
+ */
+export function dateKeyFromDbDay(day: unknown): string {
+  if (typeof day === "string") return day.slice(0, 10);
+  if (day instanceof Date) {
+    const y = day.getUTCFullYear();
+    const m = String(day.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(day.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return String(day).slice(0, 10);
+}

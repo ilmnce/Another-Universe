@@ -13,9 +13,11 @@ import { Search, X, Zap } from "lucide-react";
 export function PersonaChat({
   personaSlug = "laura",
   personaName = "Laura",
+  personaAvatarUrl = null,
 }: {
   personaSlug?: string;
   personaName?: string;
+  personaAvatarUrl?: string | null;
 }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -42,18 +44,25 @@ export function PersonaChat({
   const [searchState, setSearchState] = useState<{ q: string; results: Message[] } | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const { presence, setPresence, refreshPresence } = usePresence(sessionId);
+  const { presence, setPresence, refreshPresence } = usePresence(sessionId, personaSlug);
   const autoReplyTriedRef = useRef<string | null>(null);
   const isSearchingRef = useRef(false);
   isSearchingRef.current = searchQuery.trim().length > 0;
 
   async function loadRelationshipState() {
     try {
-      const res = await fetch("/api/state");
+      const res = await fetch(`/api/state?persona=${encodeURIComponent(personaSlug)}`);
       if (!res.ok) return;
       const data = await res.json();
-      if (typeof data?.closeness === "number" && typeof data?.mood === "string") {
-        setRelationship({ closeness: data.closeness, mood: data.mood });
+      if (typeof data?.mood === "string") {
+        setRelationship({
+          closeness: typeof data.closeness === "number" ? data.closeness : null,
+          mood: data.mood,
+          moodLabel: data.moodLabel,
+          relationshipLabel: data.relationshipLabel,
+          moodProfileLabel: data.moodProfileLabel,
+          unknowable: Boolean(data.unknowable),
+        });
       }
     } catch {
       // Abaikan kalau gagal
@@ -381,7 +390,7 @@ export function PersonaChat({
     });
 
     if (res.status === 202) {
-      // Laura offline: pesan tersimpan dan masuk antrean balasan.
+      // Persona offline: pesan tersimpan dan masuk antrean balasan.
       const data = await res.json().catch(() => null);
       if (data?.userMessageId && onUserMessageId) {
         onUserMessageId(String(data.userMessageId));
@@ -653,7 +662,7 @@ export function PersonaChat({
       await fetch("/api/presence", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reply-now" }),
+        body: JSON.stringify({ action: "reply-now", persona: personaSlug }),
       }).catch(() => null);
       await streamChatRequest({
         sessionId,
@@ -681,7 +690,7 @@ export function PersonaChat({
     }
   }
 
-  // Laura kembali online dan ada antrean: balas otomatis sekali.
+  // Persona kembali online dan ada antrean: balas otomatis sekali.
   useEffect(() => {
     if (!pendingMessage?.id || loading || isSearchingRef.current) return;
     if (presence?.status !== "online") return;
@@ -714,6 +723,7 @@ export function PersonaChat({
     <ChatShell
       personaName={personaName}
       personaSlug={personaSlug}
+      personaAvatarUrl={personaAvatarUrl}
       sessionId={sessionId}
       relationship={relationship}
       onReset={handleReset}
@@ -775,6 +785,9 @@ export function PersonaChat({
           </div>
 
           <MessageList
+            personaName={personaName}
+            personaSlug={personaSlug}
+            personaAvatarUrl={personaAvatarUrl}
             items={visibleItems}
             totalMessages={isSearching ? visibleMessages.length : messages.length}
             hasMore={!isSearching && hasMore}
@@ -830,6 +843,7 @@ export function PersonaChat({
           ) : null}
 
           <ChatInput
+            personaName={personaName}
             input={input}
             onInputChange={setInput}
             pendingImage={pendingImage}

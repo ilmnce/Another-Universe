@@ -1,15 +1,12 @@
 /**
- * Mood Laura: dua lapis yang sengaja dipisah.
- *
- * 1. Mood tersimpan di database (mis. "tsundere_guarded") adalah reaksi
- *    dari obrolan terakhir, diperbarui tiap user mengirim pesan.
- * 2. Auto-mood di file ini adalah suasana *sekarang*, dihitung dari jam
- *    WIB dan berapa lama user hilang. Ini tidak disimpan ke database,
- *    karena suasana berubah mengikuti waktu walaupun tidak ada chat baru.
- *
- * File ini murni (pure) dan tidak mengimpor database, jadi aman dipakai
- * komponen client untuk menampilkan label mood.
+ * Label mood untuk UI. Mood sebenarnya sekarang per persona, lihat
+ * lib/persona-state.ts: tiap karakter punya rentang, ayunan, dan
+ * label khasnya sendiri. File ini menjaga kompatibilitas label lama
+ * dan label kunci arketipe, untuk tampilan yang belum menerima
+ * label jadi dari server.
  */
+
+import { moodProfileForArchetype, type MoodArchetype } from "@/lib/persona-state";
 
 export function computeAutoMood(hoursSinceUser: number, hourWib: number): string {
   if (hourWib >= 0 && hourWib < 5)
@@ -23,7 +20,7 @@ export function computeAutoMood(hoursSinceUser: number, hourWib: number): string
 }
 
 export function buildMoodContext(mood: string): string {
-  return `[Suasana Hati Saat Ini]\n- Mood Laura sekarang: ${mood}. Biarkan ini memengaruhi nada bicaramu secara tipis saja, jangan disebutkan secara eksplisit.`;
+  return `[Suasana Hati Saat Ini]\n- Mood sekarang: ${mood}. Biarkan ini memengaruhi nada bicaramu secara tipis saja, jangan disebutkan secara eksplisit.`;
 }
 
 const MOOD_LABELS: Record<string, string> = {
@@ -34,7 +31,24 @@ const MOOD_LABELS: Record<string, string> = {
   tsundere_sulky: "Ngambek tipis",
 };
 
-/** Label mood yang enak dibaca manusia, untuk UI (header & inspector). */
+const ARCHETYPES: MoodArchetype[] = [
+  "volatile",
+  "guarded",
+  "warm",
+  "cold",
+  "anxious",
+  "melancholic",
+  "cheerful",
+  "stable",
+];
+
+/** Label mood yang enak dibaca manusia, untuk UI. */
 export function formatMoodLabel(mood: string): string {
-  return MOOD_LABELS[mood] ?? mood;
+  if (MOOD_LABELS[mood]) return MOOD_LABELS[mood];
+  const match = mood.match(/^([a-z]+)_([0-6])$/);
+  if (match && ARCHETYPES.includes(match[1] as MoodArchetype)) {
+    const profile = moodProfileForArchetype(match[1] as MoodArchetype);
+    return profile.labels[Number(match[2])] ?? mood;
+  }
+  return mood;
 }

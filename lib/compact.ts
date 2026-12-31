@@ -1,4 +1,5 @@
 import { pool } from "@/lib/db";
+import { dateKeyFromDbDay } from "@/lib/time";
 import { ai, LLM_MODEL } from "@/lib/ai";
 import { ensureCharacterTables } from "@/lib/characters";
 import { ensureWorldTables } from "@/lib/world";
@@ -102,7 +103,7 @@ export async function getPersonaMemoryContext(
       .reverse()
       .map(
         (r) =>
-          `- ${new Date(r.day).toISOString().slice(0, 10)}: ${String(r.summary).replace(/\s+/g, " ").slice(0, 900)}`
+          `- ${dateKeyFromDbDay(r.day)}: ${String(r.summary).replace(/\s+/g, " ").slice(0, 900)}`
       );
     return `\n\n[Memori Harian Hasil Compact]\nIngatan penting dari hari hari sebelumnya, pakai secara natural kalau nyambung:\n${lines.join("\n")}`;
   } catch {
@@ -164,7 +165,7 @@ export async function getTranscriptContext(
       const chosen = (hits.length > 0 ? hits : []).slice(0, 6);
       if (chosen.length > 0) {
         excerpts.push(
-          `${new Date(row.day).toISOString().slice(0, 10)}:\n${chosen.join("\n")}`
+          `${dateKeyFromDbDay(row.day)}:\n${chosen.join("\n")}`
         );
       }
       if (excerpts.length >= 2) break;

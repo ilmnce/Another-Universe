@@ -6,6 +6,8 @@ declare module "bun:test" {
     toBe(expected: unknown): void;
     toEqual(expected: unknown): void;
     toContain(expected: string): void;
+    toBeGreaterThan(expected: number): void;
+    toBeLessThan(expected: number): void;
   }
 
   export function describe(name: string, fn: () => void): void;

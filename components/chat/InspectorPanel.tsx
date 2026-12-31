@@ -11,21 +11,34 @@ interface MemoryItem {
 }
 
 interface InspectorPanelProps {
+  personaSlug?: string;
   sessionId?: string | null;
-  relationship?: { closeness: number; mood: string } | null;
+  relationship?: {
+    closeness: number | null;
+    mood: string;
+    moodLabel?: string;
+    relationshipLabel?: string;
+    moodProfileLabel?: string;
+    unknowable?: boolean;
+  } | null;
   refreshKey?: number;
   onClose?: () => void;
 }
 
 export function InspectorPanel({
+  personaSlug = "laura",
   sessionId,
   relationship,
   refreshKey = 0,
   onClose,
 }: InspectorPanelProps) {
   const [fetchedState, setFetchedState] = useState<{
-    closeness: number;
+    closeness: number | null;
     mood: string;
+    moodLabel?: string;
+    relationshipLabel?: string;
+    moodProfileLabel?: string;
+    unknowable?: boolean;
     summary?: string | null;
   } | null>(null);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -35,23 +48,23 @@ export function InspectorPanel({
   // me-refresh-nya tiap selesai chat); summary hanya ada dari fetch.
   // Digabung saat render, bukan disinkronkan lewat effect.
   const stateData = relationship
-    ? {
-        closeness: relationship.closeness,
-        mood: relationship.mood,
-        summary: fetchedState?.summary ?? null,
-      }
+    ? { ...relationship, summary: fetchedState?.summary ?? null }
     : fetchedState;
 
   async function fetchInspector() {
-    const stateUrl = sessionId
-      ? `/api/state?sessionId=${encodeURIComponent(sessionId)}`
-      : "/api/state";
+    const stateParams = new URLSearchParams({ persona: personaSlug });
+    if (sessionId) stateParams.set("sessionId", sessionId);
+    const stateUrl = `/api/state?${stateParams.toString()}`;
     const stateRes = await fetch(stateUrl);
     if (stateRes.ok) {
       const data = await stateRes.json();
       setFetchedState({
-        closeness: typeof data?.closeness === "number" ? data.closeness : 0,
+        closeness: typeof data?.closeness === "number" ? data.closeness : null,
         mood: typeof data?.mood === "string" ? data.mood : "netral",
+        moodLabel: data?.moodLabel,
+        relationshipLabel: data?.relationshipLabel,
+        moodProfileLabel: data?.moodProfileLabel,
+        unknowable: Boolean(data?.unknowable),
         summary: typeof data?.summary === "string" ? data.summary : null,
       });
     }
@@ -133,10 +146,28 @@ export function InspectorPanel({
             Mood {"&"} Relationship
           </h2>
           {stateData ? (
-      <p className="text-zinc-300">
-        {stateData.closeness}/100 ·{" "}
-        <span className="font-medium text-zinc-300">{formatMoodLabel(stateData.mood)}</span>
-      </p>
+      <div className="space-y-1.5 text-zinc-300">
+        <p>
+          Mood{" "}
+          <span className="font-medium text-zinc-100">
+{stateData.moodLabel ?? formatMoodLabel(stateData.mood)}
+          </span>
+        </p>
+        <p>
+          Relationship{" "}
+          <span className="font-medium text-zinc-100">
+            {stateData.unknowable
+              ? "???"
+              : stateData.relationshipLabel ?? "Asing"}
+          </span>
+          {!stateData.unknowable && stateData.closeness !== null ? (
+            <span className="text-zinc-500"> · {stateData.closeness}/100</span>
+          ) : null}
+        </p>
+        {stateData.moodProfileLabel ? (
+          <p className="text-zinc-500">{stateData.moodProfileLabel}</p>
+        ) : null}
+      </div>
     ) : loading ? (
       <div className="h-4 w-28 animate-pulse rounded bg-zinc-800" />
     ) : (

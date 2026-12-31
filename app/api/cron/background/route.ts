@@ -20,8 +20,8 @@ export const maxDuration = 60;
  * (mesin Instabox) tiap lima menit lewat HTTPS.
  *
  * Tugasnya tiga, semuanya idempoten dan aman dipanggil berulang:
- * 1. Balas antrean offline: sesi chat Laura yang pesan terakhirnya
- *    dari user dan statusnya sekarang online.
+ * 1. Balas antrean offline: sesi chat persona yang pesan terakhirnya
+ *    dari user dan statusnya sekarang online menurut ritmenya.
  * 2. Compact transcript dan ringkasan harian yang jatuh tempo.
  * 3. Perbarui median personalitas bila jatuh tempo.
  * Semua per user dan per karakter, sesuai pemisahan kepemilikan.
@@ -66,10 +66,10 @@ export async function GET(req: Request) {
       }
     }
 
-    // Antrean offline: sesi chat Laura, pesan terakhir dari user,
-    // belum dibalas. Hanya Laura yang punya jadwal kehadiran.
+    // Antrean offline: sesi chat semua persona, pesan terakhir dari
+    // user, belum dibalas, dihormati ritme hidup masing masing.
     const queued = await pool.query(
-      `select s.id as session_id, s.user_id, m.id as message_id, m.content
+      `select s.id as session_id, s.user_id, coalesce(s.persona_id, 'laura') as persona_id, m.id as message_id, m.content
        from sessions s
        join lateral (
          select id, role, content from messages
@@ -78,7 +78,6 @@ export async function GET(req: Request) {
          limit 1
        ) m on true
        where coalesce(s.mode, 'chat') = 'chat'
-         and coalesce(s.persona_id, 'laura') = 'laura'
          and s.user_id is not null
          and m.role = 'user'
        order by m.id asc
@@ -87,12 +86,12 @@ export async function GET(req: Request) {
 
     for (const row of queued.rows) {
       try {
-        const presence = await getPresence(row.user_id, "laura");
+        const presence = await getPresence(row.user_id, row.persona_id);
         if (presence.status !== "online") {
           result.queuedSkippedOffline += 1;
           continue;
         }
-        const replied = await replyToQueued(row.user_id, row.session_id, row.message_id);
+        const replied = await replyToQueued(row.user_id, row.session_id, row.message_id, row.persona_id);
         if (replied) result.queuedReplies += 1;
       } catch (err) {
         result.errors += 1;
@@ -110,7 +109,8 @@ export async function GET(req: Request) {
 async function replyToQueued(
   userId: string,
   sessionId: string,
-  messageId: unknown
+  messageId: unknown,
+  personaId = "laura"
 ): Promise<boolean> {
   // Kunci per sesi selama generate, supaya panggilan worker yang
   // tumpang tindih tidak membalas pesan yang sama dua kali.
@@ -135,7 +135,7 @@ async function replyToQueued(
       }
       const cleanMessage = String(lastRow.content ?? "");
 
-      const character = await getCharacter(userId, "laura");
+      const character = await getCharacter(userId, personaId);
       if (!character) return false;
 
       const historyRes = await client.query(
@@ -156,7 +156,7 @@ async function replyToQueued(
 
       const [relState, userContext, sessionSummary, world, memoryContext, transcriptContext, medianContext] =
         await Promise.all([
-          getRelationshipState(userId, character.id),
+          getRelationshipState(userId, character.id, character),
           getUserMemoryContext(userId),
           getSessionSummary(userId, sessionId),
           getWorldState(userId, character.id),
@@ -203,6 +203,9 @@ async function replyToQueued(
         lastInteractionAt: relState.lastInteractionAt,
         closeness: relState.closeness,
         mood: relState.mood,
+        character,
+        mode: "chat",
+        state: relState,
       }).catch(() => null);
 
       await sendPushToAll(userId, {

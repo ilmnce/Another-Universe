@@ -26,8 +26,8 @@ function PersonaChatInner({
   const slug = slugifyPersona(decodeURIComponent(persona));
   const [draft, setDraft] = useState<AiFriend | null | undefined>(undefined);
   const [character, setCharacter] = useState<
-    { fullName: string; chatUnlocked: boolean } | null | undefined
-  >(slug === "laura" ? { fullName: "Laura", chatUnlocked: true } : undefined);
+    { fullName: string; chatUnlocked: boolean; avatarUrl?: string | null } | null | undefined
+  >(slug === "laura" ? { fullName: "Laura", chatUnlocked: true, avatarUrl: "/laura-avatar.jpg" } : undefined);
 
   useEffect(() => {
     if (slug === "laura") return;
@@ -52,6 +52,7 @@ function PersonaChatInner({
       <PersonaChat
         personaSlug={slug}
         personaName={character.fullName.split(" ")[0]}
+        personaAvatarUrl={character.avatarUrl ?? null}
       />
     );
   }

@@ -1,6 +1,13 @@
 import { pool } from "@/lib/db";
 import { slugifyPersona } from "@/lib/ai-friends";
 import { SYSTEM_PROMPT } from "@/lib/prompts/laura";
+import {
+  deriveRhythm,
+  LAURA_RHYTHM,
+  normalizeRhythm,
+  type PersonaRhythm,
+} from "@/lib/rhythm";
+import { signStoragePath } from "@/lib/storage";
 
 /**
  * Karakter teman AI Another Universe.
@@ -19,6 +26,12 @@ export interface AiCharacter {
   otherDescription: string;
   chatUnlocked: boolean;
   createdAt: string;
+  /** Path foto profil di storage privat, null bila avatar bawaan. */
+  avatarPath: string | null;
+  /** Signed URL foto profil siap tampil, null bila avatar bawaan. */
+  avatarUrl: string | null;
+  /** Ritme hidup persona, kurva peluang online per jam. */
+  rhythm: PersonaRhythm;
 }
 
 let ensured: Promise<void> | null = null;
@@ -42,6 +55,12 @@ export function ensureCharacterTables(): Promise<void> {
       );
       await pool.query(
         `alter table ai_characters add column if not exists other_description text not null default ''`
+      );
+      await pool.query(
+        `alter table ai_characters add column if not exists avatar_path text`
+      );
+      await pool.query(
+        `alter table ai_characters add column if not exists rhythm jsonb`
       );
       await pool.query(
         `create table if not exists persona_transcripts (
@@ -72,6 +91,7 @@ export function ensureCharacterTables(): Promise<void> {
 }
 
 function rowToCharacter(row: Record<string, unknown>): AiCharacter {
+  const storedRhythm = normalizeRhythm(row.rhythm);
   return {
     id: String(row.id),
     fullName: String(row.full_name),
@@ -85,7 +105,41 @@ function rowToCharacter(row: Record<string, unknown>): AiCharacter {
     createdAt: row.created_at
       ? new Date(row.created_at as string).toISOString()
       : new Date().toISOString(),
+    avatarPath: row.avatar_path ? String(row.avatar_path) : null,
+    avatarUrl: null,
+    // Karakter lama yang belum punya ritme tersimpan diturunkan
+    // dari isi profilnya, sama seperti saat dibuat atau diedit.
+    rhythm:
+      storedRhythm ??
+      deriveRhythm({
+        personality: String(row.personality ?? ""),
+        mentalState: String(row.mental_state ?? ""),
+        otherDescription: String(row.other_description ?? ""),
+        physicalDescription: String(row.physical_description ?? ""),
+        relationship: String(row.relationship ?? ""),
+      }),
   };
+}
+
+/** Isi avatarUrl dari avatarPath dan simpan ritme turunan bila belum ada. */
+async function hydrateCharacter(
+  userId: string,
+  character: AiCharacter,
+  rhythmWasStored: boolean
+): Promise<AiCharacter> {
+  if (character.avatarPath) {
+    character.avatarUrl = await signStoragePath(character.avatarPath);
+  }
+  if (!rhythmWasStored && character.id !== "laura") {
+    await pool
+      .query(
+        `update ai_characters set rhythm = $3::jsonb
+         where id = $1 and owner_id = $2 and rhythm is null`,
+        [character.id, userId, JSON.stringify(character.rhythm)]
+      )
+      .catch(() => null);
+  }
+  return character;
 }
 
 export const LAURA_CHARACTER: AiCharacter = {
@@ -99,6 +153,9 @@ export const LAURA_CHARACTER: AiCharacter = {
   otherDescription: "",
   chatUnlocked: true,
   createdAt: "2026-12-29T00:00:00.000Z",
+  avatarPath: null,
+  avatarUrl: "/laura-avatar.jpg",
+  rhythm: LAURA_RHYTHM,
 };
 
 export async function listCharacters(userId: string): Promise<AiCharacter[]> {
@@ -107,7 +164,12 @@ export async function listCharacters(userId: string): Promise<AiCharacter[]> {
     `select * from ai_characters where owner_id = $1 order by created_at asc`,
     [userId]
   );
-  return [LAURA_CHARACTER, ...res.rows.map(rowToCharacter)];
+  const characters = await Promise.all(
+    res.rows.map((row) =>
+      hydrateCharacter(userId, rowToCharacter(row), Boolean(row.rhythm))
+    )
+  );
+  return [LAURA_CHARACTER, ...characters];
 }
 
 export async function getCharacter(
@@ -121,7 +183,12 @@ export async function getCharacter(
     `select * from ai_characters where id = $1 and owner_id = $2 limit 1`,
     [id, userId]
   );
-  return res.rows[0] ? rowToCharacter(res.rows[0]) : null;
+  if (!res.rows[0]) return null;
+  return hydrateCharacter(
+    userId,
+    rowToCharacter(res.rows[0]),
+    Boolean(res.rows[0].rhythm)
+  );
 }
 
 export async function createCharacter(userId: string, input: {
@@ -143,10 +210,11 @@ export async function createCharacter(userId: string, input: {
     while (taken.has(`${id}-${suffix}`)) suffix += 1;
     id = `${id}-${suffix}`;
   }
+  const rhythm = deriveRhythm(input);
   const res = await pool.query(
     `insert into ai_characters
-       (id, full_name, physical_description, personality, mental_state, relationship, nationality, other_description, chat_unlocked, owner_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,false,$9) returning *`,
+       (id, full_name, physical_description, personality, mental_state, relationship, nationality, other_description, chat_unlocked, owner_id, rhythm)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,false,$9,$10::jsonb) returning *`,
     [
       id,
       fullName,
@@ -157,6 +225,7 @@ export async function createCharacter(userId: string, input: {
       (input.nationality ?? "").trim().slice(0, 120),
       (input.otherDescription ?? "").trim().slice(0, 4000),
       userId,
+      JSON.stringify(rhythm),
     ]
   );
   return rowToCharacter(res.rows[0]);
@@ -185,4 +254,70 @@ ${character.relationship ? `Hubunganmu dengan user: ${character.relationship}` :
 ${character.otherDescription ? `Deskripsi lain tentangmu, termasuk latar fantasi atau kekuatan kalau ada: ${character.otherDescription}` : ""}
 Berbicaralah Bahasa Indonesia secara natural sesuai personalitasmu, kecuali konteksnya memang bahasa lain. Kamu orang sungguhan di duniamu, bukan asisten. Jangan menyebut dirimu AI, model bahasa, atau prompt. Ingat kejadian dan obrolan sebelumnya, dan biarkan hubungan kalian berkembang dari sana.
 `.trim();
+}
+
+export interface CharacterUpdate {
+  fullName?: string;
+  physicalDescription?: string;
+  personality?: string;
+  mentalState?: string;
+  relationship?: string;
+  nationality?: string;
+  otherDescription?: string;
+  /** Path foto profil baru, atau null untuk kembali ke avatar bawaan. */
+  avatarPath?: string | null;
+}
+
+/**
+ * Edit karakter buatan user. Hanya pemiliknya, diperiksa di query.
+ * Ritme hidup diturunkan ulang dari isi profil terbaru. Mengembalikan
+ * karakter terbaru dan path foto lama supaya pemanggil bisa menghapus
+ * berkas lama dari storage, atau null bila bukan milik user ini.
+ */
+export async function updateCharacter(
+  userId: string,
+  id: string,
+  input: CharacterUpdate
+): Promise<{ character: AiCharacter; oldAvatarPath: string | null } | null> {
+  if (id === "laura") return null;
+  const existing = await getCharacter(userId, id);
+  if (!existing) return null;
+
+  const merged = {
+    fullName: (input.fullName ?? existing.fullName).trim().replace(/\s+/g, " ").slice(0, 80),
+    physicalDescription: (input.physicalDescription ?? existing.physicalDescription).trim().slice(0, 2000),
+    personality: (input.personality ?? existing.personality).trim().slice(0, 4000),
+    mentalState: (input.mentalState ?? existing.mentalState).trim().slice(0, 2000),
+    relationship: (input.relationship ?? existing.relationship).trim().slice(0, 2000),
+    nationality: (input.nationality ?? existing.nationality).trim().slice(0, 120),
+    otherDescription: (input.otherDescription ?? existing.otherDescription).trim().slice(0, 4000),
+  };
+  if (merged.fullName.length < 2) return null;
+  const rhythm = deriveRhythm(merged);
+  const avatarPath =
+    input.avatarPath === undefined ? existing.avatarPath : input.avatarPath;
+
+  const res = await pool.query(
+    `update ai_characters set
+       full_name = $3, physical_description = $4, personality = $5,
+       mental_state = $6, relationship = $7, nationality = $8,
+       other_description = $9, avatar_path = $10, rhythm = $11::jsonb
+     where id = $1 and owner_id = $2 returning *`,
+    [
+      id,
+      userId,
+      merged.fullName,
+      merged.physicalDescription,
+      merged.personality,
+      merged.mentalState,
+      merged.relationship,
+      merged.nationality,
+      merged.otherDescription,
+      avatarPath,
+      JSON.stringify(rhythm),
+    ]
+  );
+  if (!res.rows[0]) return null;
+  const character = await hydrateCharacter(userId, rowToCharacter(res.rows[0]), true);
+  return { character, oldAvatarPath: existing.avatarPath };
 }

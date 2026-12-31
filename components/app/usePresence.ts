@@ -15,15 +15,15 @@ export type PresenceState = Presence & {
   world?: WorldPresence;
 };
 
-/** Poll status Laura tiap 30 detik supaya online/offline terasa hidup. */
-export function usePresence(sessionId?: string | null) {
+/** Poll status persona tiap 30 detik supaya online/offline terasa hidup. */
+export function usePresence(sessionId?: string | null, personaSlug = "laura") {
   const [presence, setPresence] = useState<PresenceState | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const url = sessionId
-        ? `/api/presence?sessionId=${encodeURIComponent(sessionId)}`
-        : "/api/presence";
+      const query = new URLSearchParams({ persona: personaSlug });
+      if (sessionId) query.set("sessionId", sessionId);
+      const url = `/api/presence?${query.toString()}`;
       const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) return null;
       const data = (await res.json()) as PresenceState;
@@ -32,7 +32,7 @@ export function usePresence(sessionId?: string | null) {
     } catch {
       return null;
     }
-  }, [sessionId]);
+  }, [sessionId, personaSlug]);
 
   useEffect(() => {
     void refresh();

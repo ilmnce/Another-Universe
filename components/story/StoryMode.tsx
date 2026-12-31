@@ -38,9 +38,11 @@ interface ArchiveDay {
 export function StoryMode({
   personaSlug = "laura",
   personaName = "Laura",
+  personaAvatarUrl = null,
 }: {
   personaSlug?: string;
   personaName?: string;
+  personaAvatarUrl?: string | null;
 }) {
   const [messages, setMessages] = useState<StoryMessage[]>([]);
   const [world, setWorld] = useState<World | null>(null);
@@ -57,6 +59,25 @@ export function StoryMode({
   const [choosing, setChoosing] = useState(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const startedRef = useRef(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isDesktopInput, setIsDesktopInput] = useState(true);
+
+  // Di mobile enter membuat baris baru dan kirim hanya lewat tombol
+  // kirim. Di desktop enter mengirim, shift+enter baris baru, sama
+  // seperti input chat.
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => setIsDesktopInput(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (input === "" && textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+  }, [input]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -206,12 +227,18 @@ export function StoryMode({
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <div className="relative h-10 w-10 shrink-0 sm:h-11 sm:w-11">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/laura-avatar.jpg"
-              alt={personaName}
-              className="h-10 w-10 rounded-full object-cover grayscale ring-2 ring-white/35 sm:h-11 sm:w-11"
-            />
+            {personaAvatarUrl || personaSlug === "laura" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={personaAvatarUrl || "/laura-avatar.jpg"}
+                alt={personaName}
+                className="h-10 w-10 rounded-full object-cover grayscale ring-2 ring-white/35 sm:h-11 sm:w-11"
+              />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/5 text-sm font-bold text-zinc-100 sm:h-11 sm:w-11">
+                {personaName.charAt(0).toUpperCase()}
+              </span>
+            )}
             <span className="au-pulse-dot absolute right-0 bottom-0 h-3 w-3 rounded-full bg-zinc-50 ring-2 ring-zinc-950" />
           </div>
           <div className="min-w-0 leading-tight">
@@ -235,7 +262,7 @@ export function StoryMode({
           <FolderOpen className="h-4.5 w-4.5" />
         </button>
         <nav
-          aria-label="Mode Laura"
+          aria-label={`Mode ${personaName}`}
           className="flex shrink-0 items-center rounded-full border border-white/15 bg-white/[0.04] p-0.5 backdrop-blur-md"
         >
           <Link
@@ -460,12 +487,28 @@ export function StoryMode({
       >
         <div className="au-glass mx-auto flex w-full max-w-2xl items-end gap-2 px-2 py-2">
           <textarea
+            ref={textareaRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            enterKeyHint="enter"
+            onChange={(e) => {
+              setInput(e.target.value);
+              const el = textareaRef.current;
+              if (el) {
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+              }
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (
+                isDesktopInput &&
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
                 e.preventDefault();
-                e.currentTarget.form?.requestSubmit();
+                if (!sending && input.trim()) {
+                  e.currentTarget.form?.requestSubmit();
+                }
               }
             }}
             rows={1}

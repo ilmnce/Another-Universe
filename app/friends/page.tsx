@@ -75,6 +75,9 @@ interface CharacterRow {
   fullName: string;
   personality: string;
   chatUnlocked: boolean;
+  avatarUrl?: string | null;
+  rhythm?: { label: string };
+  presence?: { status: string; label: string };
   world?: { location: string | null; known: boolean };
 }
 
@@ -127,8 +130,27 @@ export default function FriendsPage() {
             href={`/friends/${character.id}`}
             className="flex min-w-0 flex-1 items-center gap-3.5"
           >
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/5 text-base font-bold text-zinc-100">
-              {character.fullName.charAt(0).toUpperCase()}
+            <span className="relative shrink-0">
+              {character.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={character.avatarUrl}
+                  alt={character.fullName}
+                  className="h-12 w-12 rounded-full object-cover grayscale ring-1 ring-white/30"
+                />
+              ) : (
+                <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-white/5 text-base font-bold text-zinc-100">
+                  {character.fullName.charAt(0).toUpperCase()}
+                </span>
+              )}
+              <span
+                className={`absolute right-0 bottom-0 h-3 w-3 rounded-full ring-2 ring-zinc-950 ${
+                  character.presence?.status === "online"
+                    ? "au-pulse-dot bg-zinc-50"
+                    : "bg-zinc-600"
+                }`}
+                aria-hidden
+              />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-semibold text-zinc-50">
@@ -140,7 +162,7 @@ export default function FriendsPage() {
               <span className="mt-1.5 flex items-center gap-1 text-[11px] text-zinc-500">
                 {character.chatUnlocked ? (
                   <>
-                    Online
+                    {character.presence?.label ?? "Online"}
                     {character.world?.known && character.world.location
                       ? ` · ${character.world.location}`
                       : ""}

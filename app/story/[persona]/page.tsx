@@ -15,8 +15,12 @@ function StoryPersonaInner({
   const { persona } = use(params);
   const slug = slugifyPersona(decodeURIComponent(persona));
   const [character, setCharacter] = useState<
-    { fullName: string } | null | undefined
-  >(slug === "laura" ? { fullName: "Laura" } : undefined);
+    { fullName: string; avatarUrl?: string | null } | null | undefined
+  >(
+    slug === "laura"
+      ? { fullName: "Laura", avatarUrl: "/laura-avatar.jpg" }
+      : undefined
+  );
 
   useEffect(() => {
     if (slug === "laura") return;
@@ -40,6 +44,7 @@ function StoryPersonaInner({
       <StoryMode
         personaSlug={slug}
         personaName={character.fullName.split(" ")[0]}
+        personaAvatarUrl={character.avatarUrl ?? null}
       />
     );
   }

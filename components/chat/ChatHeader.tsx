@@ -6,13 +6,17 @@ import { formatMoodLabel } from "@/lib/mood";
 import { StoryEntryLink } from "@/components/story/StoryEntryLink";
 
 interface RelationshipBadge {
-  closeness: number;
+  closeness: number | null;
   mood: string;
+  moodLabel?: string;
+  relationshipLabel?: string;
+  unknowable?: boolean;
 }
 
 interface ChatHeaderProps {
   personaName?: string;
   personaSlug?: string;
+  personaAvatarUrl?: string | null;
   relationship?: RelationshipBadge | null;
   /** Label status dinamis, contoh Online atau Terakhir online 12.30 */
   presenceLabel?: string | null;
@@ -26,6 +30,7 @@ interface ChatHeaderProps {
 export function ChatHeader({
   personaName = "Laura",
   personaSlug = "laura",
+  personaAvatarUrl = null,
   relationship,
   presenceLabel,
   presenceOnline = true,
@@ -57,12 +62,18 @@ export function ChatHeader({
 
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="relative h-10 w-10 shrink-0 sm:h-11 sm:w-11">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/laura-avatar.jpg"
-              alt={personaName}
-              className="h-10 w-10 rounded-full object-cover sm:h-11 sm:w-11 grayscale ring-2 ring-white/35 shadow-[0_0_18px_rgba(255,255,255,0.2)]"
-            />
+            {personaAvatarUrl || personaSlug === "laura" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={personaAvatarUrl || "/laura-avatar.jpg"}
+                alt={personaName}
+                className="h-10 w-10 rounded-full object-cover sm:h-11 sm:w-11 grayscale ring-2 ring-white/35 shadow-[0_0_18px_rgba(255,255,255,0.2)]"
+              />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-white/5 text-sm font-bold text-zinc-100 sm:h-11 sm:w-11">
+                {personaName.charAt(0).toUpperCase()}
+              </span>
+            )}
             <span
               className={`absolute right-0 bottom-0 h-3 w-3 rounded-full ring-2 ring-zinc-950 ${
                 presenceOnline ? "au-pulse-dot bg-zinc-50" : "bg-zinc-600"
@@ -77,7 +88,7 @@ export function ChatHeader({
               </h1>
               {relationship && (
       <span className="hidden truncate rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)]/80 px-2 py-0.5 text-[10px] font-medium text-zinc-200 min-[480px]:inline-flex">
-        {relationship.closeness}/100 · {formatMoodLabel(relationship.mood)}
+{`${relationship.unknowable ? "Relationship ???" : relationship.relationshipLabel ?? `${relationship.closeness}/100`} · ${relationship.moodLabel ?? formatMoodLabel(relationship.mood)}`}
       </span>
     )}
             </div>
@@ -90,7 +101,7 @@ export function ChatHeader({
 
       <div className="flex items-center gap-1.5">
         <nav
-          aria-label="Mode Laura"
+          aria-label={`Mode ${personaName}`}
           className="flex shrink-0 items-center rounded-full border border-white/15 bg-white/[0.04] p-0.5 backdrop-blur-md"
         >
           <span className="rounded-full bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-950">

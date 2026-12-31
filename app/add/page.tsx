@@ -134,7 +134,7 @@ export default function AddFriendPage() {
             id="mental"
             value={mentalState}
             onChange={(e) => setMentalState(e.target.value)}
-            placeholder="Contoh: sedang cemas soal ujian, tapi menutupinya dengan bercanda"
+            placeholder="Contoh: gelisah dan aktif malam hari, begadang sampai dini hari, tidur siang"
             rows={2}
             className={`${inputClass} resize-none leading-relaxed`}
           />
