@@ -22,7 +22,9 @@ export function TiltCard({
   const pendingRef = useRef<{ x: number; y: number } | null>(null);
 
   function onMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (e.pointerType !== "mouse") return;
+    // Sentuh tidak ikut tilt supaya scroll tetap mulus, sentuhan
+    // hanya memberi highlight sesaat lewat onPointerDown.
+    if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
     pendingRef.current = { x: e.clientX, y: e.clientY };
     if (rafRef.current) return;
     rafRef.current = requestAnimationFrame(() => {
@@ -41,7 +43,19 @@ export function TiltCard({
     });
   }
 
+  function onDown(e: React.PointerEvent<HTMLDivElement>) {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${(((e.clientX - rect.left) / rect.width) * 100).toFixed(1)}%`);
+    el.style.setProperty("--my", `${(((e.clientY - rect.top) / rect.height) * 100).toFixed(1)}%`);
+    el.style.setProperty("--spec", "1");
+  }
+
   function onLeave() {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    pendingRef.current = null;
     const el = ref.current;
     if (!el) return;
     el.style.setProperty("--rx", "0deg");
@@ -53,6 +67,9 @@ export function TiltCard({
     <div
       ref={ref}
       onPointerMove={onMove}
+      onPointerDown={onDown}
+      onPointerUp={onLeave}
+      onPointerCancel={onLeave}
       onPointerLeave={onLeave}
       className={`au-tilt ${className}`}
       style={style}

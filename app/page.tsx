@@ -105,7 +105,11 @@ async function ChatsData() {
               ? `/chat/${character.id}`
               : `/friends/${character.id}`
           }
-          className="au-glass au-depth au-enter au-enter-1 flex items-center gap-3.5 px-4 py-4"
+          className={`au-glass au-depth au-enter au-enter-1 flex items-center gap-3.5 px-4 py-4 ${
+            character.id.startsWith("lily") || character.id.startsWith("lumi")
+              ? "au-lily-card"
+              : ""
+          }`}
         >
           <span className="relative shrink-0">
             {character.avatarUrl ? (
@@ -113,6 +117,8 @@ async function ChatsData() {
               <img
                 src={character.avatarUrl}
                 alt={character.fullName}
+                loading="lazy"
+                decoding="async"
                 className="h-12 w-12 rounded-full object-cover grayscale ring-1 ring-white/30"
               />
             ) : (
@@ -131,7 +137,10 @@ async function ChatsData() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline justify-between gap-3">
-              <span className="truncate text-[15px] font-semibold text-zinc-50">
+              <span
+                className={`truncate text-[15px] font-semibold text-zinc-50 ${character.id.startsWith("lily") || character.id.startsWith("lumi") ? "lily-glitch" : ""}`}
+                data-text={character.id.startsWith("lily") || character.id.startsWith("lumi") ? character.fullName : undefined}
+              >
                 {character.fullName}
               </span>
               <span className="shrink-0 text-[11px] text-zinc-500">

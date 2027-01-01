@@ -1,0 +1,720 @@
+/* Another Universe, lapisan depth Lily dan optimalisasi animasi.
+   Diimpor sesudah globals.css. Monokrom tetap dasarnya, aksen hanya
+   merah gelap khas Lily. Semua efek memakai transform dan opacity,
+   tanpa blur berat baru, dan teks selalu di atas lapisan efek. */
+
+:root {
+  --au-px: 0;
+  --au-py: 0;
+  --au-parallax: 1;
+  --lily-red: #8f0f14;
+  --lily-red-deep: #4a0508;
+  --lily-red-soft: rgba(176, 28, 36, 0.55);
+  --lily-line: rgba(214, 74, 82, 0.34);
+  --lily-ink-2: rgba(255, 224, 224, 0.78);
+  --lily-ink-3: rgba(255, 205, 205, 0.6);
+}
+
+/* Jeda animasi saat tab tidak terlihat atau elemen di luar layar.
+   Saat terlihat lagi semuanya hidup seperti semula, termasuk
+   tetesan darah yang memang tidak pernah dibekukan di layar. */
+html.au-tab-hidden *,
+html.au-tab-hidden *::before,
+html.au-tab-hidden *::after,
+.au-offscreen,
+.au-offscreen *,
+.au-offscreen *::before,
+.au-offscreen *::after {
+  animation-play-state: paused !important;
+}
+
+/* will-change hanya saat benar-benar berinteraksi. */
+.au-tilt { will-change: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .au-tilt:hover { will-change: transform; }
+}
+
+/* Kartu daftar di luar layar tidak ikut dirender penuh. */
+main .au-glass.au-depth:not(.au-lily-panel) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+/* Baris pesan lama di chat panjang dilewati render-nya. */
+.au-msg-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+/* Kedalaman kartu umum: cahaya atas, bayangan bawah berlapis,
+   tepi dalam yang memberi volume tanpa menambah blur. */
+.au-glass {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.055), transparent 42%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.34), transparent 46%),
+    var(--card);
+  box-shadow:
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -18px 34px rgba(0, 0, 0, 0.42),
+    0 30px 70px rgba(0, 0, 0, 0.58),
+    0 6px 20px rgba(0, 0, 0, 0.42);
+}
+.au-depth {
+  transition:
+    transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.32s ease,
+    border-color 0.32s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .au-depth:hover {
+    transform: perspective(var(--perspective)) rotateX(2.2deg) rotateY(-2.2deg)
+      translateY(-3px);
+  }
+}
+.au-depth:active { transform: translateY(0) scale(0.992); }
+a.au-glass:focus-visible,
+.au-glass a:focus-visible,
+.au-glass button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 3px;
+}
+
+/* Transisi masuk berlapis: datang dari belakang, bukan sekadar naik.
+   Fill backwards supaya sesudah masuk, hover dan parallax bebas
+   memakai transform lagi, tidak dikunci keyframe terakhir. */
+.au-enter, .au-rise { animation-fill-mode: backwards; }
+@keyframes au-enter {
+  from {
+    opacity: 0;
+    transform: perspective(1150px) translateY(30px) translateZ(-170px)
+      rotateX(8deg) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1150px) translateY(0) translateZ(0)
+      rotateX(0deg) scale(1);
+  }
+}
+@keyframes au-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) translateZ(-70px) rotateX(5deg);
+  }
+  to { opacity: 1; transform: translateY(0) translateZ(0) rotateX(0deg); }
+}
+
+/* ---------- Lapisan belakang Lily: bloodmoon, aura, kabut ---------- */
+.au-lily-depth {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+html.au-lily-route .au-ambient { opacity: 0.5; }
+.au-lily-moon {
+  position: absolute;
+  top: 6%;
+  right: 7%;
+  width: min(44vmin, 330px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 190, 190, 0.32), transparent 34%),
+    radial-gradient(circle at 68% 62%, rgba(70, 0, 4, 0.55), transparent 42%),
+    radial-gradient(circle at 42% 74%, rgba(96, 4, 10, 0.5), transparent 38%),
+    radial-gradient(circle at 50% 50%, #7d1016 0%, #56080d 52%, #2c0306 82%, rgba(24, 2, 4, 0) 100%);
+  box-shadow:
+    0 0 70px 18px rgba(150, 16, 24, 0.34),
+    0 0 180px 60px rgba(110, 8, 16, 0.22),
+    inset -34px -22px 70px rgba(0, 0, 0, 0.72),
+    inset 14px 12px 44px rgba(255, 170, 170, 0.16);
+  opacity: 0.88;
+  transform: translate3d(
+    calc(var(--au-px) * 12px * var(--au-parallax)),
+    calc(var(--au-py) * 9px * var(--au-parallax)),
+    0
+  );
+  animation: au-lily-moon-breathe 9s ease-in-out infinite;
+}
+@keyframes au-lily-moon-breathe {
+  0%, 100% { opacity: 0.8; }
+  50% { opacity: 0.96; }
+}
+.au-lily-aura {
+  position: absolute;
+  top: -18%;
+  right: -12%;
+  width: min(88vmin, 720px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    conic-gradient(
+      from 0deg,
+      transparent 0deg,
+      rgba(160, 20, 30, 0.16) 52deg,
+      transparent 118deg,
+      rgba(120, 10, 20, 0.12) 196deg,
+      transparent 262deg,
+      rgba(190, 34, 44, 0.1) 318deg,
+      transparent 360deg
+    ),
+    radial-gradient(circle, rgba(140, 14, 24, 0.2), transparent 64%);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 0%, transparent 68%);
+  transform: translate3d(
+      calc(var(--au-px) * 7px * var(--au-parallax)),
+      calc(var(--au-py) * 5px * var(--au-parallax)),
+      0
+    )
+    rotate(0deg);
+  animation: au-lily-aura-turn 46s linear infinite;
+}
+@keyframes au-lily-aura-turn {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+.au-lily-mist {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  bottom: -12%;
+  height: 46%;
+  background:
+    radial-gradient(ellipse 60% 90% at 30% 100%, rgba(120, 10, 20, 0.2), transparent 70%),
+    radial-gradient(ellipse 55% 85% at 74% 100%, rgba(80, 6, 14, 0.24), transparent 72%);
+  transform: translate3d(
+    calc(var(--au-px) * -6px * var(--au-parallax)),
+    calc(var(--au-py) * -4px * var(--au-parallax)),
+    0
+  );
+}
+.au-lily-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 86% 76% at 50% 42%, transparent 50%, rgba(10, 0, 2, 0.78) 100%),
+    linear-gradient(0deg, rgba(30, 2, 5, 0.42), transparent 34%);
+}
+.au-lily-depth-chat .au-lily-moon {
+  top: 2%;
+  right: 4%;
+  width: min(30vmin, 220px);
+  opacity: 0.5;
+}
+.au-lily-depth-chat .au-lily-aura { opacity: 0.55; }
+
+/* ---------- Lapisan depan: veins tepi, tetesan tepi, grain ---------- */
+.au-lily-front {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+.au-lily-veins {
+  position: absolute;
+  inset: -3%;
+  width: 106%;
+  height: 106%;
+  opacity: 0.4;
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, transparent 58%, #000 96%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 46%, transparent 58%, #000 96%);
+  transform: translate3d(
+    calc(var(--au-px) * -15px * var(--au-parallax)),
+    calc(var(--au-py) * -11px * var(--au-parallax)),
+    0
+  );
+}
+.au-lily-veins path {
+  stroke: rgba(150, 22, 32, 0.5);
+  stroke-width: 2.4;
+  filter: drop-shadow(0 0 5px rgba(120, 8, 18, 0.55));
+}
+.au-lily-veins path:nth-child(even) {
+  stroke: rgba(96, 8, 16, 0.55);
+  stroke-width: 1.5;
+}
+.au-lily-edge-drip {
+  position: absolute;
+  top: -8px;
+  width: 5px;
+  height: 92px;
+  border-radius: 0 0 999px 999px;
+  background: linear-gradient(180deg, rgba(60, 2, 6, 0), #6d0810 55%, #a31620);
+  box-shadow: 0 8px 18px rgba(120, 8, 18, 0.45);
+  transform-origin: 50% 0;
+  animation: au-lily-edge-drip 11s ease-in-out infinite;
+}
+.au-lily-edge-drip-a { left: 10px; }
+.au-lily-edge-drip-b {
+  right: 12px;
+  height: 128px;
+  animation-duration: 14s;
+  animation-delay: -6s;
+}
+@keyframes au-lily-edge-drip {
+  0%, 100% { transform: scaleY(0.55); opacity: 0.55; }
+  42% { transform: scaleY(1); opacity: 0.95; }
+  58% { transform: scaleY(0.94); opacity: 0.9; }
+  78% { transform: scaleY(0.68); opacity: 0.7; }
+}
+.au-lily-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.05;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.9) 0.5px, transparent 0.6px),
+    radial-gradient(rgba(255, 120, 130, 0.8) 0.5px, transparent 0.6px);
+  background-size: 5px 5px, 7px 7px;
+  background-position: 0 0, 3px 4px;
+  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 46%, transparent 55%, #000 100%);
+  mask-image: radial-gradient(ellipse 78% 72% at 50% 46%, transparent 55%, #000 100%);
+}
+
+/* ---------- Kartu Lily dan Lumi di daftar ---------- */
+.au-lily-card {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--lily-line);
+  background:
+    radial-gradient(ellipse 70% 130% at 88% -20%, rgba(150, 16, 26, 0.3), transparent 58%),
+    linear-gradient(100deg, rgba(88, 8, 16, 0.34), transparent 46%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.05), transparent 42%),
+    rgba(16, 8, 10, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 190, 190, 0.22),
+    inset 0 -18px 34px rgba(0, 0, 0, 0.5),
+    0 30px 70px rgba(0, 0, 0, 0.6),
+    0 0 44px rgba(140, 12, 22, 0.22);
+}
+.au-lily-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, transparent, #b01c26 30%, #5c060d 72%, transparent);
+  box-shadow: 0 0 16px rgba(176, 28, 38, 0.65);
+  pointer-events: none;
+}
+.au-lily-card img {
+  box-shadow:
+    0 0 0 2px rgba(176, 28, 38, 0.55),
+    0 0 26px rgba(150, 16, 26, 0.5);
+}
+.au-lily-card .text-zinc-500 { color: var(--lily-ink-3); }
+.au-lily-card .text-zinc-400 { color: var(--lily-ink-2); }
+@media (hover: hover) and (pointer: fine) {
+  .au-lily-card:hover {
+    border-color: rgba(230, 90, 100, 0.55);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 205, 205, 0.3),
+      inset 0 -18px 34px rgba(0, 0, 0, 0.5),
+      0 40px 86px rgba(0, 0, 0, 0.66),
+      0 0 64px rgba(160, 18, 30, 0.36);
+  }
+}
+.au-lily-card:focus-visible,
+a.au-lily-card:focus-visible {
+  outline: 2px solid rgba(255, 150, 158, 0.9);
+  outline-offset: 3px;
+}
+
+/* ---------- Panel profil Lily ---------- */
+.au-lily-panel {
+  position: relative;
+  isolation: isolate;
+  border-color: var(--lily-line);
+  background:
+    radial-gradient(ellipse 76% 52% at 82% -8%, rgba(158, 18, 30, 0.34), transparent 60%),
+    radial-gradient(ellipse 60% 44% at 8% 108%, rgba(96, 8, 18, 0.28), transparent 62%),
+    linear-gradient(168deg, rgba(255, 220, 220, 0.05), transparent 40%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.44), transparent 48%),
+    rgba(15, 7, 9, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 196, 196, 0.24),
+    inset 0 -26px 48px rgba(0, 0, 0, 0.55),
+    0 44px 100px rgba(0, 0, 0, 0.68),
+    0 0 70px rgba(140, 12, 22, 0.26);
+}
+.au-lily-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 190, 190, 0.09), transparent 26%),
+    radial-gradient(ellipse 90% 70% at 50% 118%, rgba(0, 0, 0, 0.5), transparent 62%);
+  z-index: 0;
+}
+.au-lily-panel > *:not(.lily-blood) { position: relative; z-index: 1; }
+.au-lily-panel .lily-blood { z-index: 2; pointer-events: none; }
+.au-lily-profile-card {
+  transform: translate3d(
+    calc(var(--au-px) * -4px * var(--au-parallax)),
+    calc(var(--au-py) * -3px * var(--au-parallax)),
+    0
+  );
+}
+.au-lily-avatar {
+  box-shadow:
+    0 0 0 2px rgba(196, 40, 52, 0.65),
+    0 0 42px rgba(160, 18, 30, 0.55),
+    0 22px 44px rgba(0, 0, 0, 0.62) !important;
+  transform: translate3d(
+    calc(var(--au-px) * 5px * var(--au-parallax)),
+    calc(var(--au-py) * 4px * var(--au-parallax)),
+    0
+  );
+}
+.au-lily-name {
+  color: #fff5f5;
+  text-shadow:
+    0 2px 18px rgba(0, 0, 0, 0.85),
+    2px 0 0 rgba(176, 28, 38, 0.45),
+    -2px 0 0 rgba(255, 255, 255, 0.14),
+    0 0 34px rgba(170, 20, 32, 0.5);
+  letter-spacing: -0.01em;
+}
+/* Glitch nama Lily dan Lumi. Kelas dan keyframes aslinya dari
+   globals Ryel (lily-glitch, lily-name-jitter, lily-split-a/b) dan
+   sudah terbukti ada di bundle production, begitu juga kelas dan
+   data-text di elemen nama profil. Yang membuatnya hilang di
+   Vercel adalah aturan reduced motion di globals yang mematikan
+   animasinya total, sama seperti kasus blood dripping. Lapisan ini
+   dimuat sesudah globals, jadi di sini glitch ditegaskan lagi dan
+   reduced motion hanya memperlambatnya, tidak membekukan. */
+.lily-glitch {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.lily-glitch::before { color: #ff5b66; opacity: 1; }
+.lily-glitch::after { color: #8f0f14; opacity: 1; }
+.au-lily-panel p,
+.au-lily-panel h1,
+.au-lily-panel h2 {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+}
+.au-lily-panel .text-zinc-500 { color: var(--lily-ink-3); }
+.au-lily-panel .text-zinc-400 { color: var(--lily-ink-2); }
+.au-lily-panel .text-zinc-200 { color: rgba(255, 238, 238, 0.94); }
+.au-lily-panel a,
+.au-lily-panel button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.au-lily-panel a:not(.au-btn-3d),
+.au-lily-panel button {
+  border-color: rgba(214, 74, 82, 0.4);
+  background-color: rgba(24, 6, 9, 0.62);
+}
+@media (hover: hover) and (pointer: fine) {
+  .au-lily-panel a:not(.au-btn-3d):hover,
+  .au-lily-panel button:hover {
+    border-color: rgba(240, 110, 120, 0.7);
+    background-color: rgba(64, 10, 16, 0.66);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5), 0 0 30px rgba(160, 18, 30, 0.35);
+  }
+}
+.au-lily-panel a:active,
+.au-lily-panel button:active { transform: translateY(1px) scale(0.99); }
+.au-lily-panel a:focus-visible,
+.au-lily-panel button:focus-visible {
+  outline: 2px solid rgba(255, 150, 158, 0.92);
+  outline-offset: 3px;
+}
+
+/* ---------- Chat Lily dan Lumi ---------- */
+.au-lily-header {
+  border-bottom-color: var(--lily-line) !important;
+  background:
+    linear-gradient(90deg, rgba(84, 8, 16, 0.5), rgba(0, 0, 0, 0.62) 46%, rgba(40, 4, 9, 0.55)) !important;
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(214, 74, 82, 0.28),
+    0 0 44px rgba(140, 12, 22, 0.22);
+}
+.au-lily-header h1 {
+  color: #fff5f5;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.85), 0 0 24px rgba(170, 20, 32, 0.45);
+}
+.au-lily-header .text-zinc-400 { color: var(--lily-ink-2); }
+.au-lily-header img {
+  box-shadow:
+    0 0 0 2px rgba(196, 40, 52, 0.6),
+    0 0 26px rgba(160, 18, 30, 0.5) !important;
+}
+html.au-lily-route .au-bubble-laura {
+  background:
+    linear-gradient(150deg, rgba(58, 14, 20, 0.92), rgba(18, 7, 10, 0.92));
+  border-color: rgba(214, 74, 82, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 196, 196, 0.2),
+    inset 0 -12px 24px rgba(0, 0, 0, 0.5),
+    0 18px 42px rgba(0, 0, 0, 0.58),
+    0 0 30px rgba(140, 12, 22, 0.18);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+html.au-lily-route .au-bubble-user {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -8px 16px rgba(0, 0, 0, 0.14),
+    0 16px 38px rgba(0, 0, 0, 0.55),
+    0 0 30px rgba(176, 28, 38, 0.28);
+}
+html.au-lily-route ::selection {
+  background: rgba(150, 18, 30, 0.85);
+  color: #fff5f5;
+}
+html.au-lily-route * {
+  scrollbar-color: rgba(176, 28, 38, 0.45) transparent;
+}
+
+/* ---------- Mobile: blur diturunkan, efek dibatasi ---------- */
+@media (max-width: 640px) {
+  .au-glass {
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+  }
+  .backdrop-blur-xl,
+  .backdrop-blur-lg,
+  .backdrop-blur-md {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+  }
+  .au-aurora { filter: blur(14px); }
+  .au-aurora-b { display: none; }
+  .au-lily-moon {
+    top: 4%;
+    right: -6%;
+    width: min(58vw, 250px);
+    opacity: 0.66;
+  }
+  .au-lily-depth-chat .au-lily-moon { width: min(42vw, 170px); opacity: 0.42; }
+  .au-lily-veins { opacity: 0.3; }
+  .au-lily-grain { opacity: 0.035; }
+  .au-lily-panel { padding-left: 1.15rem; padding-right: 1.15rem; }
+  html.au-lily-route .au-bubble-laura {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .au-bubble-laura {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+}
+
+/* Reduced motion: semua tetap hidup, hanya jauh lebih lambat dan
+   parallax jauh lebih kecil. Darah tidak dibekukan. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --au-parallax: 0.35; }
+  .au-lily-moon { animation-duration: 20s; }
+  .au-lily-aura { animation-duration: 110s; }
+  .au-lily-edge-drip { animation-duration: 26s; }
+  .au-lily-edge-drip-b { animation-duration: 32s; }
+  .au-depth { transition-duration: 0.6s; }
+  /* Glitch nama tetap hidup saat reduced motion, hanya jauh lebih
+     lambat. Penting memakai important karena aturan globals yang
+     mematikannya juga important, dan lapisan ini sesudahnya. */
+  .lily-glitch {
+    animation: lily-name-jitter 9.2s step-end infinite !important;
+  }
+  .lily-blood-name {
+    animation:
+      lily-name-jitter 9.2s step-end infinite,
+      lily-blood-shimmer 10.4s ease-in-out infinite !important;
+  }
+  .lily-glitch::before {
+    animation: lily-split-a 5.8s step-end infinite !important;
+  }
+  .lily-glitch::after {
+    animation: lily-split-b 7.4s step-end infinite !important;
+  }
+}
+
+/* ---------- Aset gambar kartu Lily, glow, shader ---------- */
+/* Latar aset: bingkai gotik, batu retak, bloodmoon kanan.
+   Berdenyut pelan lewat opacity dan saturasi, parallax mengikuti
+   lapisan belakang lain. */
+.au-lily-cardbg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 62% 42%;
+  opacity: 0.62;
+  filter: saturate(1.12) brightness(0.92)
+    drop-shadow(0 0 46px rgba(150, 14, 24, 0.35));
+  transform: translate3d(
+      calc(var(--au-px) * 10px * var(--au-parallax)),
+      calc(var(--au-py) * 7px * var(--au-parallax)),
+      0
+    )
+    scale(1.04);
+  animation: au-lily-cardbg-glow 7.5s ease-in-out infinite;
+}
+@keyframes au-lily-cardbg-glow {
+  0%, 100% { opacity: 0.56; filter: saturate(1.05) brightness(0.88) drop-shadow(0 0 34px rgba(150, 14, 24, 0.28)); }
+  50% { opacity: 0.7; filter: saturate(1.22) brightness(1) drop-shadow(0 0 62px rgba(180, 20, 32, 0.48)); }
+}
+/* Kartu profil memakai aset yang sama sebagai latar, ditutup
+   gradien gelap supaya teks tetap terbaca, tepi ber-glow denyut. */
+.au-lily-profile-card {
+  background:
+    linear-gradient(180deg, rgba(8, 2, 4, 0.58), rgba(8, 2, 4, 0.78) 58%, rgba(10, 2, 5, 0.9)),
+    url("/lily-card-bg.webp") center 38% / cover no-repeat,
+    rgba(15, 7, 9, 0.9);
+  animation: au-lily-card-glow 6.8s ease-in-out infinite;
+}
+@keyframes au-lily-card-glow {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 196, 196, 0.24),
+      inset 0 -26px 48px rgba(0, 0, 0, 0.55),
+      0 44px 100px rgba(0, 0, 0, 0.68),
+      0 0 52px rgba(140, 12, 22, 0.3);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 210, 210, 0.34),
+      inset 0 -26px 48px rgba(0, 0, 0, 0.55),
+      0 44px 100px rgba(0, 0, 0, 0.68),
+      0 0 96px rgba(185, 22, 36, 0.52);
+  }
+}
+/* Nama ber-glow denyut, glitch tetap dari aturan sebelumnya. */
+.au-lily-name {
+  animation: au-lily-name-glow 4.6s ease-in-out infinite;
+}
+@keyframes au-lily-name-glow {
+  0%, 100% {
+    text-shadow:
+      0 2px 18px rgba(0, 0, 0, 0.85),
+      2px 0 0 rgba(176, 28, 38, 0.45),
+      -2px 0 0 rgba(255, 255, 255, 0.14),
+      0 0 26px rgba(170, 20, 32, 0.45);
+  }
+  50% {
+    text-shadow:
+      0 2px 18px rgba(0, 0, 0, 0.85),
+      2px 0 0 rgba(220, 50, 62, 0.65),
+      -2px 0 0 rgba(255, 255, 255, 0.2),
+      0 0 48px rgba(205, 28, 44, 0.8);
+  }
+}
+/* Droplet aset gambar jatuh di tepi layar, glow merah mengikuti,
+   jeda dan durasi tidak seragam, delay negatif supaya langsung
+   berada di tengah siklus saat kartu dibuka. */
+.au-lily-drop {
+  position: absolute;
+  top: -16vh;
+  width: 26px;
+  height: auto;
+  opacity: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 14px rgba(190, 22, 36, 0.75))
+    drop-shadow(0 6px 22px rgba(120, 8, 18, 0.55));
+  will-change: transform, opacity;
+}
+.au-lily-drop-a { left: 4.5%; animation: au-lily-drop-fall 9.4s linear infinite; animation-delay: -3.1s; }
+.au-lily-drop-b { right: 5.5%; width: 34px; animation: au-lily-drop-fall 12.6s linear infinite; animation-delay: -8.4s; }
+.au-lily-drop-c { left: 11%; width: 18px; animation: au-lily-drop-fall 7.8s linear infinite; animation-delay: -5.6s; }
+@keyframes au-lily-drop-fall {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.72, 0.6); }
+  9% { opacity: 0.95; transform: translate3d(0, 7vh, 0) scale(0.9, 0.92); animation-timing-function: ease-out; }
+  20% { opacity: 1; transform: translate3d(0, 13vh, 0) scale(1, 1.08); }
+  34% { transform: translate3d(0, 30vh, 0) scale(0.94, 1.22); animation-timing-function: cubic-bezier(0.55, 0, 0.85, 0.45); }
+  52% { opacity: 0.96; transform: translate3d(0, 62vh, 0) scale(0.86, 1.38); animation-timing-function: cubic-bezier(0.65, 0, 0.95, 0.55); }
+  64% { opacity: 0; transform: translate3d(0, 104vh, 0) scale(0.8, 1.46); }
+  100% { opacity: 0; transform: translate3d(0, 104vh, 0) scale(0.8, 1.46); }
+}
+/* Canvas shader: cahaya saja di atas kartu, tidak menangkap
+   sentuhan, blend screen supaya hitamnya hilang. */
+.au-lily-shader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0.85;
+}
+@media (max-width: 640px) {
+  .au-lily-cardbg { opacity: 0.5; object-position: 68% 40%; }
+  .au-lily-drop-a { left: 2.5%; width: 20px; }
+  .au-lily-drop-b { right: 3%; width: 26px; }
+  .au-lily-drop-c { display: none; }
+  .au-lily-shader { opacity: 0.7; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-lily-cardbg { animation-duration: 18s; }
+  .au-lily-profile-card { animation-duration: 16s; }
+  .au-lily-name { animation-duration: 11s; }
+  .au-lily-drop-a { animation-duration: 19s; }
+  .au-lily-drop-b { animation-duration: 25s; }
+  .au-lily-drop-c { animation-duration: 16s; }
+}
+
+/* Chat Lily bersih monokrom: netralkan sisa tema merah yang
+   terpasang langsung di header chat, karena kelas rute Lily
+   sekarang tidak lagi aktif di halaman chat. */
+html:not(.au-lily-route) .au-lily-header {
+  border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+  background: rgba(10, 10, 12, 0.72) !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+html:not(.au-lily-route) .au-lily-header h1 {
+  color: #fafafa;
+  text-shadow: none;
+}
+html:not(.au-lily-route) .au-lily-header img {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3) !important;
+}
+html:not(.au-lily-route) .au-lily-header .lily-glitch,
+html:not(.au-lily-route) .au-lily-header .lily-glitch::before,
+html:not(.au-lily-route) .au-lily-header .lily-glitch::after {
+  animation: none !important;
+  color: inherit;
+  text-shadow: none;
+}
+
+/* ---------- Kartu profil Lily 3D ----------
+   Satu bingkai saja, digambar adegan WebGL 3D sejajar tepi kartu.
+   Kartu HTML tidak lagi memakai latar aset berbingkai, border
+   sendiri, atau glow denyut, tengahnya gelap bergradasi supaya
+   teks dan avatar menonjol dan bloodmoon tidak mengalahkan kartu. */
+.au-lily-3d {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+.au-lily-3d-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 86% 24%, rgba(122, 14, 22, 0.5), transparent 34%),
+    radial-gradient(ellipse 80% 70% at 50% 42%, rgba(52, 6, 11, 0.55), rgba(5, 2, 3, 0.96) 78%),
+    #070304;
+}
+.au-lily-profile-card {
+  background:
+    linear-gradient(180deg, rgba(10, 3, 5, 0.66), rgba(8, 2, 4, 0.8) 55%, rgba(7, 2, 4, 0.88));
+  border-color: transparent;
+  animation: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 196, 196, 0.12),
+    inset 0 -30px 54px rgba(0, 0, 0, 0.62),
+    0 44px 100px rgba(0, 0, 0, 0.72),
+    0 0 64px rgba(120, 10, 20, 0.28);
+  transform: none;
+}
+.au-lily-profile-card::before { display: none; }

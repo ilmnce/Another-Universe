@@ -1,0 +1,250 @@
+/* Kartu hero Lily dari nol. Bingkai adalah aset frame.png itu
+   sendiri, opacity 1, tanpa ornamen CSS/SVG, tanpa animasi.
+   Ukuran mengikuti lebar kartu lewat container query (cqw). */
+
+.au-lily-hero-host {
+  width: min(100%, 606px);
+  margin: 0 auto 1rem;
+  container-type: inline-size;
+}
+
+.au-lily-hero {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 650 / 502;
+  background: url("/frame.png") center / 100% 100% no-repeat;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  /* Area dalam bingkai, tidak menimpa ukiran dan tetesan atas. */
+  padding: 5cqw 10cqw 4cqw;
+  justify-content: center;
+  gap: 0.7cqw;
+  color: #f5ecec;
+}
+
+.au-lily-hero-label {
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  font-size: max(8px, 1.9cqw);
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: rgba(245, 226, 226, 0.92);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+
+.au-lily-hero-avatar-wrap {
+  position: relative;
+  margin-top: 0.4cqw;
+  line-height: 0;
+}
+.au-lily-hero-avatar {
+  width: 12.5cqw;
+  height: 12.5cqw;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(196, 40, 52, 0.9);
+  box-shadow: 0 0 26px rgba(190, 22, 36, 0.55);
+  background: #12060a;
+}
+.au-lily-hero-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 7cqw;
+  font-weight: 700;
+  color: #f5ecec;
+}
+/* Lencana tetesan kecil di bawah avatar, bentuk sederhana. */
+.au-lily-hero-drop {
+  position: absolute;
+  left: 50%;
+  bottom: -1.1cqw;
+  width: 2.6cqw;
+  height: 2.6cqw;
+  min-width: 10px;
+  min-height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 0 50% 50% 50%;
+  background: radial-gradient(circle at 35% 35%, #ff6b74, #a31620 62%, #5c060d);
+  border: 1px solid rgba(255, 170, 176, 0.65);
+}
+
+.au-lily-hero-name {
+  margin-top: 0.6cqw;
+  font-family: Georgia, "Times New Roman", Times, serif;
+  font-size: max(20px, 6.2cqw);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: 0.01em;
+  color: #e8b4b8;
+  background: linear-gradient(180deg, #f3cdd0, #c96a72 58%, #9c343e);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.85));
+  white-space: nowrap;
+}
+
+.au-lily-hero-sub {
+  margin-top: 0;
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  font-size: max(8px, 1.85cqw);
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  color: rgba(245, 226, 226, 0.9);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+
+.au-lily-hero-pills {
+  margin-top: 0.8cqw;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2cqw;
+}
+.au-lily-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4cqw;
+  padding: 1cqw 2.6cqw;
+  border: 1px solid rgba(230, 150, 156, 0.45);
+  border-radius: 999px;
+  background: rgba(10, 3, 5, 0.72);
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  font-size: max(8px, 1.6cqw);
+  letter-spacing: 0.14em;
+  color: #f7e9e9;
+  white-space: nowrap;
+}
+.au-lily-hero-dot {
+  width: 1.5cqw;
+  height: 1.5cqw;
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 50%;
+  background: #e03440;
+}
+
+.au-lily-hero-blood {
+  margin-top: 0.8cqw;
+  display: flex;
+  align-items: center;
+  gap: 3cqw;
+}
+.au-lily-hero-blood-label {
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  font-size: max(8px, 1.55cqw);
+  letter-spacing: 0.3em;
+  color: rgba(245, 226, 226, 0.88);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+}
+.au-lily-hero-segments {
+  display: inline-flex;
+  gap: 1cqw;
+}
+.au-lily-hero-segments span {
+  width: 5.2cqw;
+  height: 0.65cqw;
+  min-height: 3px;
+  background: rgba(245, 226, 226, 0.22);
+}
+.au-lily-hero-segments span.is-on {
+  background: #c81f2c;
+}
+
+.au-lily-hero-mood {
+  margin-top: 0;
+  align-self: flex-end;
+  margin-right: 6cqw;
+  font-size: max(9px, 1.85cqw);
+  font-style: italic;
+  color: rgba(247, 233, 233, 0.92);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.95);
+}
+
+.au-lily-hero-actions {
+  margin-top: 0.6cqw;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2.4cqw;
+}
+.au-lily-hero-message {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.6cqw;
+  padding: 1.7cqw 5cqw;
+  border-radius: 1.8cqw;
+  background: linear-gradient(180deg, #d82333, #a30f1e);
+  color: #fff5f5;
+  font-size: max(12px, 2.4cqw);
+  font-weight: 700;
+  box-shadow: 0 0 30px rgba(200, 25, 40, 0.55);
+  text-decoration: none;
+}
+.au-lily-hero-message svg {
+  width: 3.4cqw;
+  height: 3.4cqw;
+  min-width: 15px;
+  min-height: 15px;
+}
+.au-lily-hero-chatonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.4cqw;
+  text-decoration: none;
+  padding: 1.7cqw 4cqw;
+  border-radius: 1.8cqw;
+  border: 1px solid rgba(230, 150, 156, 0.5);
+  background: rgba(10, 3, 5, 0.66);
+  font-family: var(--font-jetbrains-mono), Consolas, ui-monospace, monospace;
+  font-size: max(9px, 1.9cqw);
+  letter-spacing: 0.18em;
+  color: #f7e9e9;
+}
+
+/* Tahap ini tanpa animasi di hero dan lapisan efek halaman ini. */
+html.au-lily-hero-route .au-lily-hero,
+html.au-lily-hero-route .au-lily-hero *,
+html.au-lily-hero-route .au-lily-depth *,
+html.au-lily-hero-route .au-lily-front * {
+  animation: none !important;
+  transition: none !important;
+}
+/* Droplet dan garis tepi lama tidak menumpuk di atas hero baru.
+   Aset latar berbingkai juga disembunyikan di rute ini supaya tidak
+   terlihat seperti card di belakang kartu hero; lapisan smoke dan
+   animasi ambient lain tidak disentuh. */
+html.au-lily-hero-route .au-lily-drop,
+html.au-lily-hero-route .au-lily-edge-drip,
+html.au-lily-hero-route .au-lily-veins,
+html.au-lily-hero-route .au-lily-cardbg {
+  display: none !important;
+}
+
+@container (max-width: 400px) {
+  .au-lily-hero { padding: 5.5cqw 8cqw 4cqw; gap: 0.8cqw; }
+  .au-lily-hero-avatar { min-width: 32px; min-height: 32px; }
+  .au-lily-hero-name { font-size: 21px; }
+  .au-lily-hero-message { padding: 1.5cqw 4cqw; font-size: 11px; }
+  .au-lily-hero-chatonly { padding: 1.5cqw 3.4cqw; font-size: 8.5px; }
+  .au-lily-hero-mood { font-size: 8.5px; }
+  .au-lily-hero-blood-label { font-size: 7.5px; }
+  .au-lily-hero-pills { flex-wrap: nowrap; gap: 1.6cqw; }
+  .au-lily-hero-pill {
+    padding: 1.4cqw 2.2cqw;
+    font-size: 8px;
+    letter-spacing: 0.08em;
+  }
+  .au-lily-hero-label, .au-lily-hero-sub { letter-spacing: 0.2em; text-indent: 0.2em; }
+}

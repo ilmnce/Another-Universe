@@ -2,8 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
+import "./lily-depth.css";
+import "./lily-hero.css";
 import { Ambient3D } from "@/components/Ambient3D";
 import { AppNav } from "@/components/app/AppNav";
+import { LilyDepth } from "@/components/lily/LilyDepth";
+import { LilyHero } from "@/components/lily/LilyHero";
 
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
@@ -36,6 +40,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <Suspense fallback={null}>
           <Ambient3D />
+        </Suspense>
+        <Suspense fallback={null}>
+          <LilyDepth />
+          <LilyHero />
         </Suspense>
         <div className="relative z-10 flex min-h-full flex-1 flex-col">
           {children}

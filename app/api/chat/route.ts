@@ -6,7 +6,7 @@ import {
   buildRelationshipContext,
   updateRelationshipAfterTurn,
 } from "@/lib/relationship";
-import { buildCharacterPrompt, getCharacter } from "@/lib/characters";
+import { buildCharacterPrompt, getCharacter, LILY_EXPERIMENTAL_ID } from "@/lib/characters";
 import { getPersonaMemoryContext,
   getTranscriptContext, maybeDailyCompact } from "@/lib/compact";
 import { buildTimeContext, getUserMemoryContext } from "@/lib/context";
@@ -29,6 +29,11 @@ import {
 import { forcePresence, getPresence } from "@/lib/presence-server";
 import { buildTypingInstruction, getTypingPersonality } from "@/lib/typing-personality";
 import { CHAT_DELIVERY_HEADERS, deliverReplyStream } from "@/lib/chat-delivery";
+import {
+  buildLilySabotageReply,
+  consumeLilySabotage,
+  maybeArmLilySabotage,
+} from "@/lib/lily-sabotage";
 import {
   buildChatWorldContext,
   extractLocationMarker,
@@ -241,6 +246,36 @@ export async function POST(req: Request) {
       await forcePresence(user.id, "online", 15, character.id).catch(() => null);
     }
 
+    // Lily Experimental bisa menyerobot balasan persona lain untuk satu pesan.
+    if (!existingRetry && character.id !== LILY_EXPERIMENTAL_ID) {
+      const sabotage = await consumeLilySabotage(user.id, character.id);
+      if (sabotage) {
+        const hijackReply = buildLilySabotageReply(character.fullName);
+        const hijackStream = deliverReplyStream({
+          sessionId,
+          rawReply: hijackReply,
+          personaId: LILY_EXPERIMENTAL_ID,
+          userText: cleanMessage,
+          onDelivered: async () => {
+            await forcePresence(
+              user.id,
+              "online",
+              15,
+              LILY_EXPERIMENTAL_ID
+            ).catch(() => null);
+          },
+        });
+        return new Response(hijackStream, {
+          headers: {
+            ...CHAT_DELIVERY_HEADERS,
+            ...(userMessageId
+              ? { "X-User-Message-Id": String(userMessageId) }
+              : {}),
+          },
+        });
+      }
+    }
+
     // Pada retry, trigger pause tidak diterapkan ulang: pesan aslinya
     // sudah pernah memicunya, dan retry bukan pesan baru dari user.
     const lower = existingRetry ? "" : cleanMessage.toLowerCase();
@@ -420,6 +455,12 @@ export async function POST(req: Request) {
           mode: "chat",
           state: relState,
         });
+        if (character.id === LILY_EXPERIMENTAL_ID) {
+          await maybeArmLilySabotage(user.id, {
+            userText: cleanMessage,
+            closeness: relState.closeness,
+          });
+        }
         resolveReply(joinedReply);
       },
     });

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { ai, createResponse, LLM_MODEL } from "@/lib/ai";
 import { pool } from "@/lib/db";
-import { buildCharacterPrompt, getCharacter, unlockCharacterChat, type AiCharacter } from "@/lib/characters";
+import { buildCharacterPrompt, getCharacter, isChatOnlyCharacter, unlockCharacterChat, type AiCharacter } from "@/lib/characters";
 import { getPersonaMemoryContext,
   getTranscriptContext, maybeDailyCompact } from "@/lib/compact";
 import { OMNI_DIRECTOR_PROMPT } from "@/lib/prompts/omni-director";
@@ -265,6 +265,12 @@ export async function GET(req: Request) {
     if (!character) {
       return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
     }
+    if (isChatOnlyCharacter(character.id)) {
+      return NextResponse.json(
+        { error: `${character.fullName} hanya bisa dihubungi lewat chat.` },
+        { status: 403 }
+      );
+    }
     await maybeDailyCompact(user.id, character.id);
     const wanted = new URL(req.url).searchParams.get("sessionId");
     const [latest, world] = await Promise.all([
@@ -313,6 +319,12 @@ export async function POST(req: Request) {
     );
     if (!character) {
       return NextResponse.json({ error: "Karakter tidak ditemukan." }, { status: 404 });
+    }
+    if (isChatOnlyCharacter(character.id)) {
+      return NextResponse.json(
+        { error: `${character.fullName} hanya bisa dihubungi lewat chat.` },
+        { status: 403 }
+      );
     }
     await maybeDailyCompact(user.id, character.id);
     const message = typeof body?.message === "string" ? body.message.trim() : "";

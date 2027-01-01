@@ -39,8 +39,13 @@ export function ChatHeader({
   onOpenSessions,
   onOpenInspector,
 }: ChatHeaderProps) {
+  const isLily =
+    personaSlug.startsWith("lily") ||
+    personaSlug.startsWith("lumi") ||
+    personaName.startsWith("Lily") ||
+    personaName.startsWith("Lumi");
   return (
-    <header className="relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-black/55 px-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:px-4">
+    <header className={`relative z-30 flex h-16 shrink-0 items-center justify-between border-b border-white/10 bg-black/55 px-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:px-4 ${isLily ? "au-lily-header" : ""}`}>
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
@@ -67,6 +72,7 @@ export function ChatHeader({
               <img
                 src={personaAvatarUrl || "/laura-avatar.jpg"}
                 alt={personaName}
+                decoding="async"
                 className="h-10 w-10 rounded-full object-cover sm:h-11 sm:w-11 grayscale ring-2 ring-white/35 shadow-[0_0_18px_rgba(255,255,255,0.2)]"
               />
             ) : (
@@ -83,7 +89,10 @@ export function ChatHeader({
           </div>
           <div className="min-w-0 leading-tight">
             <div className="flex items-center gap-2">
-              <h1 className="shrink-0 text-[15px] font-bold tracking-tight text-zinc-50">
+              <h1
+                className={`shrink-0 text-[15px] font-bold tracking-tight text-zinc-50 ${isLily ? "lily-glitch" : ""}`}
+                data-text={isLily ? personaName : undefined}
+              >
                 {personaName}
               </h1>
               {relationship && (

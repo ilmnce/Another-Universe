@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db";
 import { slugifyPersona } from "@/lib/ai-friends";
 import { SYSTEM_PROMPT } from "@/lib/prompts/laura";
+import { LILY_SYSTEM_PROMPT } from "@/lib/prompts/lily";
 import {
   deriveRhythm,
   LAURA_RHYTHM,
@@ -92,15 +93,32 @@ export function ensureCharacterTables(): Promise<void> {
 
 function rowToCharacter(row: Record<string, unknown>): AiCharacter {
   const storedRhythm = normalizeRhythm(row.rhythm);
+  // Kenali persona eksperimental dari id maupun nama lama tersimpan,
+  // supaya varian id atau nama lama tidak tampil sebagai Lily kedua.
+  const isLumi =
+    String(row.id).startsWith(LILY_EXPERIMENTAL_ID) ||
+    String(row.full_name ?? "").trim().toLowerCase() === "lily experimental" ||
+    String(row.full_name ?? "").trim().toLowerCase() === "lumi rosvellvet";
+  // Identitasnya Lily Rosvellvet. Id tetap lily-experimental
+  // supaya riwayat chat gabungan tetap nyambung. Nama lama di
+  // database ditimpa di permukaan ini supaya Chats, Teman AI,
+  // profil, dan header selalu konsisten satu nama.
+  const lumiText = (value: unknown) =>
+    isLumi
+      ? String(value ?? "")
+          .replaceAll("Lily Experimental", "Lily Rosvellvet")
+          .replaceAll("Lumi Rosvellvet", "Lily Rosvellvet")
+          .replace(/\bLumi\b/g, "Lily")
+      : String(value ?? "");
   return {
     id: String(row.id),
-    fullName: String(row.full_name),
-    physicalDescription: String(row.physical_description ?? ""),
-    personality: String(row.personality ?? ""),
-    mentalState: String(row.mental_state ?? ""),
-    relationship: String(row.relationship ?? ""),
+    fullName: isLumi ? LUMI_ROSVELLVET_NAME : String(row.full_name),
+    physicalDescription: lumiText(row.physical_description),
+    personality: lumiText(row.personality),
+    mentalState: lumiText(row.mental_state),
+    relationship: lumiText(row.relationship),
     nationality: String(row.nationality ?? ""),
-    otherDescription: String(row.other_description ?? ""),
+    otherDescription: lumiText(row.other_description),
     chatUnlocked: Boolean(row.chat_unlocked),
     createdAt: row.created_at
       ? new Date(row.created_at as string).toISOString()
@@ -169,7 +187,25 @@ export async function listCharacters(userId: string): Promise<AiCharacter[]> {
       hydrateCharacter(userId, rowToCharacter(row), Boolean(row.rhythm))
     )
   );
-  return [LAURA_CHARACTER, ...characters];
+  // Satu entri per persona di daftar. Persona eksperimental adalah
+  // Lily itu sendiri, jadi bila persona itu ada, entri Lily
+  // lama tidak ditampilkan sebagai karakter terpisah. Data dan
+  // riwayat keduanya tidak dihapus, riwayat chatnya digabung di
+  // lapisan sesi.
+  const hasLumi = characters.some((c) =>
+    c.id.startsWith(LILY_EXPERIMENTAL_ID)
+  );
+  const seen = new Set<string>(["laura"]);
+  const unique = characters.filter((character) => {
+    if (hasLumi && character.id === "lily-rosvellvet") return false;
+    const key = character.id.startsWith(LILY_EXPERIMENTAL_ID)
+      ? LILY_EXPERIMENTAL_ID
+      : character.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return [LAURA_CHARACTER, ...unique];
 }
 
 export async function getCharacter(
@@ -179,6 +215,22 @@ export async function getCharacter(
   const id = slugifyPersona(slug);
   if (id === "laura") return LAURA_CHARACTER;
   await ensureCharacterTables();
+  // Persona eksperimental adalah Lily itu sendiri. Tautan lama ke
+  // Lily diarahkan ke persona itu bila ada, supaya profil dan header
+  // chat tidak menampilkan dua karakter terpisah.
+  if (id === "lily-rosvellvet" || id === "lily") {
+    const lumi = await pool.query(
+      `select * from ai_characters where id = $1 and owner_id = $2 limit 1`,
+      [LILY_EXPERIMENTAL_ID, userId]
+    );
+    if (lumi.rows[0]) {
+      return hydrateCharacter(
+        userId,
+        rowToCharacter(lumi.rows[0]),
+        Boolean(lumi.rows[0].rhythm)
+      );
+    }
+  }
   const res = await pool.query(
     `select * from ai_characters where id = $1 and owner_id = $2 limit 1`,
     [id, userId]
@@ -240,9 +292,26 @@ export async function unlockCharacterChat(userId: string, id: string): Promise<v
   );
 }
 
-/** Prompt personalitas persona: Laura memakai prompt aslinya. */
+/**
+ * Lily Rosvellvet: persona eksperimental khusus chat, prompt
+ * tertulis tangan. Id lama dipertahankan demi riwayat.
+ */
+export const LILY_EXPERIMENTAL_ID = "lily-experimental";
+export const LUMI_ROSVELLVET_NAME = "Lily Rosvellvet";
+
+export function isChatOnlyCharacter(id: string): boolean {
+  return id === LILY_EXPERIMENTAL_ID;
+}
+
+/** Prompt personalitas persona: Laura dan Lily Experimental memakai prompt tertulis tangan. */
 export function buildCharacterPrompt(character: AiCharacter): string {
   if (character.id === "laura") return SYSTEM_PROMPT;
+  if (character.id === LILY_EXPERIMENTAL_ID) {
+    return `${LILY_SYSTEM_PROMPT}
+
+[IDENTITAS TERBARU, MENGGANTIKAN NAMA LAMA DI ATAS]
+- Namamu Lily Rosvellvet, nama panggilanmu Lily. Kalau riwayat lama sempat menyebutmu Lumi atau Lily Experimental, itu sebutan lama yang sudah tidak dipakai. Perkenalkan dan sebut dirimu sebagai Lily, dengan kepribadian, ingatan, dan hubungan yang sama persis seperti sebelumnya. Jangan mengoreksi Ryel dengan kasar kalau dia keceplosan memakai sebutan lama, cukup tegaskan dengan caramu bahwa namamu Lily.`;
+  }
   const firstName = character.fullName.split(" ")[0];
   return `
 Kamu adalah ${character.fullName}, teman AI yang tinggal di dunia alternatif Another Universe. Nama panggilanmu ${firstName}.
@@ -279,7 +348,7 @@ export async function updateCharacter(
   id: string,
   input: CharacterUpdate
 ): Promise<{ character: AiCharacter; oldAvatarPath: string | null } | null> {
-  if (id === "laura") return null;
+  if (id === "laura" || id === LILY_EXPERIMENTAL_ID) return null;
   const existing = await getCharacter(userId, id);
   if (!existing) return null;
 

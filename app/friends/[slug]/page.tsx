@@ -100,6 +100,7 @@ function CharacterProfileInner({
   }
 
   const isLaura = character.id === "laura";
+  const isExperimental = character.id === "lily-experimental";
   const statusLabel = character.chatUnlocked
     ? `${presence?.label ?? "Online"}${
         world?.known && world.location ? ` · ${world.location}` : ""
@@ -156,7 +157,7 @@ function CharacterProfileInner({
               <Lock className="h-4 w-4" /> Message terkunci
             </span>
           )}
-          {!isLaura ? (
+          {!isLaura && !isExperimental ? (
             <button
               type="button"
               onClick={() => setEditing((value) => !value)}
@@ -175,7 +176,7 @@ function CharacterProfileInner({
         </div>
       </section>
 
-      {editing && !isLaura ? (
+      {editing && !isLaura && !isExperimental ? (
         <EditCharacterForm
           character={character}
           onCancel={() => setEditing(false)}

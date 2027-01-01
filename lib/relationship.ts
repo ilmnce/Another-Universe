@@ -307,7 +307,7 @@ export async function updateRelationshipAfterTurn(
     await pool.query(
       `insert into relationship_state
          (id, user_id, persona_id, closeness, mood, persona_state, last_interaction_at, updated_at)
-       values ($1 || ':' || $2, $1, $2, $3, $4, $5::jsonb, now(), now())
+       values ($1 || ':' || $2, $1::uuid, $2, $3, $4, $5::jsonb, now(), now())
        on conflict (user_id, persona_id) do update set
            closeness = $3,
            mood = $4,

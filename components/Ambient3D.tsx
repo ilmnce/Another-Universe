@@ -30,7 +30,7 @@ export function Ambient3D() {
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const dpr = Math.min(window.devicePixelRatio || 1, coarse ? 1 : isChat ? 1.25 : 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, coarse || isChat ? 1 : 1.5);
     // Story diredupkan sedikit lebih dari chat supaya teks narasi panjang
     // tetap nyaman dibaca di atas ring black hole.
     const dim = isChat ? 0.42 : isStory ? 0.55 : 1;
@@ -89,7 +89,7 @@ export function Ambient3D() {
       canvas!.style.width = `${w}px`;
       canvas!.style.height = `${h}px`;
       const mobile = w < 640;
-      const starCount = Math.min(mobile ? 80 : 170, Math.floor((w * h) / 13000));
+      const starCount = Math.min(mobile ? 56 : 150, Math.floor((w * h) / 15000));
       stars = Array.from({ length: starCount }, () => ({
         x: Math.random() * w,
         y: Math.random() * h,
@@ -97,7 +97,7 @@ export function Ambient3D() {
         r: 0.4 + Math.random() * 1.4,
         tw: Math.random() * Math.PI * 2,
       }));
-      disk = Array.from({ length: mobile ? 210 : 440 }, () => {
+      disk = Array.from({ length: mobile ? 140 : 380 }, () => {
         const rf = 1.18 + Math.pow(Math.random(), 1.6) * 1.9;
         return {
           a: Math.random() * Math.PI * 2,
@@ -107,7 +107,7 @@ export function Ambient3D() {
           tw: Math.random() * Math.PI * 2,
         };
       });
-      infall = Array.from({ length: mobile ? 26 : 56 }, () => ({
+      infall = Array.from({ length: mobile ? 18 : 46 }, () => ({
         a: Math.random() * Math.PI * 2,
         r: 2.2 + Math.random() * 4.5,
         sp: 0.5 + Math.random() * 0.9,
@@ -138,7 +138,7 @@ export function Ambient3D() {
     function draw(t: number) {
       if (!running) return;
       // Cap frame: chat dan kualitas ringan cukup 30fps, tetap terasa hidup.
-      const minFrame = isChat || quality >= 2 ? 33 : quality === 1 ? 22 : 0;
+      const minFrame = isChat || coarse || quality >= 1 ? 33 : 0;
       if (minFrame && t - lastDrawn < minFrame) { raf = requestAnimationFrame(draw); return; }
       const rawDt = t - last || 16;
       lastDrawn = t;
@@ -380,7 +380,7 @@ export function Ambient3D() {
 
       // Glitch monochrome: slice displacement, achromatic split di ring,
       // scanline tear, dan noise static halus. Singkat, tidak ganggu teks.
-      if (t < glitchUntil && quality < 2) {
+      if (t < glitchUntil && quality < 2 && !coarse) {
         const gp = glitchPower * dim;
         ctx!.save();
         ctx!.setTransform(1, 0, 0, 1, 0, 0);

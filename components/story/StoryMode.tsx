@@ -242,7 +242,10 @@ export function StoryMode({
             <span className="au-pulse-dot absolute right-0 bottom-0 h-3 w-3 rounded-full bg-zinc-50 ring-2 ring-zinc-950" />
           </div>
           <div className="min-w-0 leading-tight">
-            <h1 className="text-[15px] font-bold tracking-tight text-zinc-50">
+            <h1
+              className={`text-[15px] font-bold tracking-tight text-zinc-50 ${personaSlug.startsWith("lily") || personaSlug.startsWith("lumi") ? "lily-glitch" : ""}`}
+              data-text={personaSlug.startsWith("lily") || personaSlug.startsWith("lumi") ? personaName : undefined}
+            >
               {personaName}
             </h1>
             <p className="flex items-center gap-1 truncate text-[11px] text-zinc-400">

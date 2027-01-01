@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, Bot } from "lucide-react";
 import { renderInlineMarkdown } from "@/lib/formatMessage";
 import { formatDayDivider, formatTimeWib } from "@/lib/time";
@@ -64,11 +64,28 @@ export function MessageList({
 }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const showJumpRef = useRef(false);
+  // Cache hasil render markdown per isi pesan, supaya render ulang
+  // daftar (polling, mengetik, scroll) tidak memparsing ulang
+  // semua bubble lama. Dibatasi supaya tidak tumbuh tanpa akhir.
+  const [markdownCache] = useState(() => new Map<string, ReactNode>());
+  function renderContent(content: string): ReactNode {
+    const cached = markdownCache.get(content);
+    if (cached !== undefined) return cached;
+    const rendered = renderInlineMarkdown(content);
+    if (markdownCache.size > 240) markdownCache.clear();
+    markdownCache.set(content, rendered);
+    return rendered;
+  }
 
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
-    setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 320);
+    const next = el.scrollHeight - el.scrollTop - el.clientHeight > 320;
+    if (next !== showJumpRef.current) {
+      showJumpRef.current = next;
+      setShowJump(next);
+    }
   }
 
   function jumpToBottom() {
@@ -127,7 +144,7 @@ export function MessageList({
           return (
           <div
             key={msg.id ?? originalIndex}
-            className={groupedWithPrev ? "mt-1" : "mt-4 first:mt-0"}
+            className={`au-msg-row ${groupedWithPrev ? "mt-1" : "mt-4 first:mt-0"}`}
           >
             {showDivider && msg.createdAt && (
               <div className="my-4 flex items-center gap-3" aria-hidden>
@@ -151,6 +168,8 @@ export function MessageList({
                     <img
                       src={personaAvatarUrl || "/laura-avatar.jpg"}
                       alt={personaName}
+                      loading="lazy"
+                      decoding="async"
                       className="mb-0.5 h-7 w-7 shrink-0 rounded-full object-cover grayscale ring-1 ring-white/30 shadow-[0_0_10px_rgba(255,255,255,0.16)]"
                     />
                   ) : (
@@ -178,6 +197,8 @@ export function MessageList({
                   <img
                     src={msg.imageUrl}
                     alt="Lampiran"
+                    loading="lazy"
+                    decoding="async"
                     className="mb-2 max-h-60 rounded-lg object-cover"
                   />
                 )}
@@ -211,7 +232,7 @@ export function MessageList({
                 ) : (
                   <p className="whitespace-pre-wrap leading-relaxed">
                     {msg.content ? (
-                      renderInlineMarkdown(msg.content)
+                      renderContent(msg.content)
                     ) : loading && originalIndex === totalMessages - 1 ? (
                       <span
                         className="flex items-center gap-1.5 py-1.5"

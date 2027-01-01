@@ -93,7 +93,7 @@ export async function getPresence(
         [userId, personaId]
       ),
       pool.query(
-        `select created_at from messages m join sessions s on s.id = m.session_id where m.role = 'assistant' and s.user_id = $1 and coalesce(s.persona_id, 'laura') = $2
+        `select m.created_at from messages m join sessions s on s.id = m.session_id where m.role = 'assistant' and s.user_id = $1 and coalesce(s.persona_id, 'laura') = $2
          order by m.id desc limit 1`,
         [userId, personaId]
       ),
@@ -124,7 +124,7 @@ export async function forcePresence(
   await ensureTable();
   await pool.query(
     `insert into presence_state (id, forced_status, forced_until, updated_at, user_id, persona_id)
-     values ($3 || ':' || $4, $1, now() + ($2 || ' minutes')::interval, now(), $3, $4)
+     values ($3 || ':' || $4, $1, now() + ($2 || ' minutes')::interval, now(), $3::uuid, $4)
      on conflict (user_id, persona_id) do update
        set forced_status = excluded.forced_status,
            forced_until = excluded.forced_until,

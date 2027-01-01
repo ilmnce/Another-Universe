@@ -96,6 +96,26 @@ export const TYPING_PRESETS: Record<string, TypingPersonality> = {
     styleNotes:
       "Kamu perfeksionis dan gengsi, jadi tulisanmu biasanya rapi. Tapi saat kesal, salting, atau menimpali celetukan, kamu mengirim beberapa pesan pendek berurutan seperti orang chat beneran. Saat topik serius atau menjelaskan sesuatu, satu pesan panjang yang utuh lebih cocok. Sesekali, sangat jarang, kamu bisa kepleset satu typo kecil saat buru-buru atau salah tingkah, lalu kadang mengoreksinya dengan pesan singkat. Jangan sengaja membuat typo di setiap balasan.",
   },
+  // Lily Experimental: rapi dan terkendali, jeda berpikir seperti
+  // sedang menilai, bubble pendek saat menguji atau menghukum diam.
+  "lily-experimental": {
+    id: "lily-experimental",
+    label: "Lily",
+    charsPerSecond: 26,
+    multiBubbleChance: 0.55,
+    maxBubbles: 3,
+    typoChance: 0.02,
+    correctionChance: 0.9,
+    punctuationCare: 0.95,
+    capitalizationCare: 0.95,
+    emojiChance: 0.01,
+    slangChance: 0.05,
+    initialDelayMs: [900, 2200],
+    betweenBubbleMs: [600, 1300],
+    longTextChars: 520,
+    styleNotes:
+      "Tulis rapi dan elegan, tanda baca terjaga. Saat menguji atau menempel, kirim dua sampai tiga bubble pendek berurutan. Saat memikat atau menjelaskan, satu pesan panjang yang terkendali. Hampir tidak pernah typo.",
+  },
 };
 
 export function getTypingPersonality(personaId = "laura"): TypingPersonality {

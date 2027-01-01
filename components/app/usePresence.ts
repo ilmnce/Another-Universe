@@ -36,7 +36,11 @@ export function usePresence(sessionId?: string | null, personaSlug = "laura") {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 30_000);
+    // Tab tersembunyi tidak perlu polling, status dimuat ulang
+    // begitu tab terlihat lagi lewat listener di bawah.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 30_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };

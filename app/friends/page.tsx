@@ -8,6 +8,7 @@ import {
   LAURA_FRIEND,
   loadDraftFriends,
   saveDraftFriends,
+  slugifyPersona,
   type AiFriend,
 } from "@/lib/ai-friends";
 import { EmptyFriendSlot, FriendAvatar, ScreenShell } from "@/components/app/ui";
@@ -87,12 +88,37 @@ export default function FriendsPage() {
   const { presence } = usePresence();
 
   useEffect(() => {
-    setDrafts(loadDraftFriends());
+    const localDrafts = loadDraftFriends();
+    setDrafts(localDrafts);
     fetch("/api/characters")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.characters)) {
-          setCharacters(d.characters.filter((c: CharacterRow) => c.id !== "laura"));
+          const rows = d.characters.filter(
+            (c: CharacterRow) => c.id !== "laura"
+          );
+          setCharacters(rows);
+          // Draft lokal lama yang sudah jadi karakter database tidak
+          // boleh tampil lagi sebagai entri kedua, misalnya draft
+          // Lily lama di samping Lily Rosvellvet dan Lumi Rosvellvet.
+          const taken = new Set<string>();
+          for (const c of rows as CharacterRow[]) {
+            taken.add(c.id);
+            taken.add(slugifyPersona(c.fullName));
+            taken.add(slugifyPersona(c.fullName.split(" ")[0]));
+          }
+          const cleaned = localDrafts.filter((draft) => {
+            const slug = slugifyPersona(draft.name);
+            const hrefSlug = draft.chatHref?.replace(/^\/chat\//, "") ?? "";
+            if (slug === "lily-experimental" || hrefSlug.startsWith("lily-experimental")) {
+              return false;
+            }
+            return !taken.has(slug) && !taken.has(hrefSlug);
+          });
+          if (cleaned.length !== localDrafts.length) {
+            setDrafts(cleaned);
+            saveDraftFriends(cleaned);
+          }
         }
       })
       .catch(() => null);
@@ -124,7 +150,11 @@ export default function FriendsPage() {
       {characters.map((character) => (
         <div
           key={character.id}
-          className="au-glass au-depth au-enter au-enter-1 flex items-center gap-2 px-4 py-4"
+          className={`au-glass au-depth au-enter au-enter-1 flex items-center gap-2 px-4 py-4 ${
+            character.id.startsWith("lily") || character.id.startsWith("lumi")
+              ? "au-lily-card"
+              : ""
+          }`}
         >
           <Link
             href={`/friends/${character.id}`}
@@ -136,6 +166,8 @@ export default function FriendsPage() {
                 <img
                   src={character.avatarUrl}
                   alt={character.fullName}
+                  loading="lazy"
+                  decoding="async"
                   className="h-12 w-12 rounded-full object-cover grayscale ring-1 ring-white/30"
                 />
               ) : (
@@ -153,7 +185,10 @@ export default function FriendsPage() {
               />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-semibold text-zinc-50">
+              <span
+                className={`block truncate text-[15px] font-semibold text-zinc-50 ${character.id.startsWith("lily") || character.id.startsWith("lumi") ? "lily-glitch" : ""}`}
+                data-text={character.id.startsWith("lily") || character.id.startsWith("lumi") ? character.fullName : undefined}
+              >
                 {character.fullName}
               </span>
               <span className="mt-1 block truncate text-[13px] text-zinc-400">

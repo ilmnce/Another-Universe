@@ -61,7 +61,16 @@ export function loadDraftFriends(): AiFriend[] {
     const raw = window.localStorage.getItem(AI_FRIEND_DRAFTS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as AiFriend[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Draft lama persona eksperimental adalah Lily Rosvellvet,
+    // bukan Lily kedua.
+    return parsed.map((friend) =>
+      ["lily experimental", "lumi rosvellvet"].includes(
+        friend.name?.trim().toLowerCase() ?? ""
+      )
+        ? { ...friend, name: "Lily Rosvellvet" }
+        : friend
+    );
   } catch {
     return [];
   }

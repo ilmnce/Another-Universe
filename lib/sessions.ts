@@ -21,6 +21,17 @@ export type SessionListItem = {
 
 const MOST_ACTIVE_ORDER = `coalesce(max(m.created_at), s.created_at) desc`;
 
+/**
+ * Lumi Rosvellvet adalah Lily itu sendiri, jadi riwayat chat persona
+ * eksperimental dan Lily lama digabung jadi satu daftar sesi.
+ * Baris sesi aslinya tidak diubah atau dihapus.
+ */
+function personaIdsFor(personaId: string): string[] {
+  return personaId === "lily-experimental"
+    ? ["lily-experimental", "lily-rosvellvet"]
+    : [personaId];
+}
+
 export async function listSessions(
   userId: string,
   limit = 50,
@@ -37,11 +48,11 @@ export async function listSessions(
              order by id desc limit 1) as preview
      from sessions s
      left join messages m on m.session_id = s.id
-     where s.user_id = $4 and coalesce(s.mode, 'chat') = $2 and coalesce(s.persona_id, 'laura') = $3
+     where s.user_id = $4 and coalesce(s.mode, 'chat') = $2 and coalesce(s.persona_id, 'laura') = any($3)
      group by s.id
      order by ${MOST_ACTIVE_ORDER}
      limit $1`,
-    [limit, mode, personaId, userId]
+    [limit, mode, personaIdsFor(personaId), userId]
   );
   return res.rows.map((row) => ({
     id: row.id,
@@ -67,11 +78,11 @@ export async function getMostActiveSessionId(
     `select s.id
      from sessions s
      left join messages m on m.session_id = s.id
-     where s.user_id = $3 and coalesce(s.mode, 'chat') = $1 and coalesce(s.persona_id, 'laura') = $2
+     where s.user_id = $3 and coalesce(s.mode, 'chat') = $1 and coalesce(s.persona_id, 'laura') = any($2)
      group by s.id
      order by ${MOST_ACTIVE_ORDER}
      limit 1`,
-    [mode, personaId, userId]
+    [mode, personaIdsFor(personaId), userId]
   );
   return res.rows[0]?.id ?? null;
 }
