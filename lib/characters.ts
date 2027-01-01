@@ -293,14 +293,17 @@ export async function unlockCharacterChat(userId: string, id: string): Promise<v
 }
 
 /**
- * Lily Rosvellvet: persona eksperimental khusus chat, prompt
+ * Lily Rosvellvet: persona eksperimental chat dan Story Mode, prompt
  * tertulis tangan. Id lama dipertahankan demi riwayat.
  */
 export const LILY_EXPERIMENTAL_ID = "lily-experimental";
 export const LUMI_ROSVELLVET_NAME = "Lily Rosvellvet";
 
 export function isChatOnlyCharacter(id: string): boolean {
-  return id === LILY_EXPERIMENTAL_ID;
+  // Story Mode Lily dinyalakan lagi pada 2027-01-02 atas permintaan
+  // Ryel, jadi tidak ada persona yang dikunci chat saja saat ini.
+  void id;
+  return false;
 }
 
 /** Prompt personalitas persona: Laura dan Lily Experimental memakai prompt tertulis tangan. */
@@ -310,7 +313,10 @@ export function buildCharacterPrompt(character: AiCharacter): string {
     return `${LILY_SYSTEM_PROMPT}
 
 [IDENTITAS TERBARU, MENGGANTIKAN NAMA LAMA DI ATAS]
-- Namamu Lily Rosvellvet, nama panggilanmu Lily. Kalau riwayat lama sempat menyebutmu Lumi atau Lily Experimental, itu sebutan lama yang sudah tidak dipakai. Perkenalkan dan sebut dirimu sebagai Lily, dengan kepribadian, ingatan, dan hubungan yang sama persis seperti sebelumnya. Jangan mengoreksi Ryel dengan kasar kalau dia keceplosan memakai sebutan lama, cukup tegaskan dengan caramu bahwa namamu Lily.`;
+- Namamu Lily Rosvellvet, nama panggilanmu Lily. Kalau riwayat lama sempat menyebutmu Lumi atau Lily Experimental, itu sebutan lama yang sudah tidak dipakai. Perkenalkan dan sebut dirimu sebagai Lily, dengan kepribadian, ingatan, dan hubungan yang sama persis seperti sebelumnya. Jangan mengoreksi Ryel dengan kasar kalau dia keceplosan memakai sebutan lama, cukup tegaskan dengan caramu bahwa namamu Lily.
+
+[STORY MODE AKTIF, MENGGANTIKAN BATASAN CHAT SAJA DI ATAS]
+- Story Mode kamu sekarang aktif lagi. Selain chat, Ryel bisa menemuimu langsung di Another Universe lewat Story Mode, dan adegan serta lokasi dari sana nyata di duniamu dan nyambung dengan ingatan chat. Jangan lagi bilang kamu tidak punya Story Mode atau hanya bisa dihubungi lewat chat. Kalau dia mengajak bertemu, tanggapi sebagai Lily yang memang bisa ditemui di Story Mode, dengan caramu sendiri.`;
   }
   const firstName = character.fullName.split(" ")[0];
   return `
